@@ -1,0 +1,4 @@
+Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Watching /tmp/glaphica-workspace-1s2_qfv0/work/glaphica.lua — save in an external editor to update the GUI
+GPU stats: Some(GpuStats { dispatches: 286, dispatch_pixels: 3048872, submissions: 15, waits: 2, upload_bytes: 1310928, readback_bytes: 0, allocations: 114, reused_allocations: 183, allocated_bytes: 165577120, peak_allocated_bytes: 165577120 })

@@ -1,0 +1,30 @@
+{
+  "observed_at": "2026-11-07T02:34:51+08:00",
+  "source_ref": "a328871 + worktree:e964c45524cb",
+  "stage": "design proposal; resource discovery/access UI not implemented",
+  "user_direction": "工作区存储获认可；接下来考虑交互，从 Lua 访问已知 Resource，通过 UI 或 shell 向人暴露资源。",
+  "observations": [
+    "resource(path,width,height) 目前在文档加载期间按路径取得或创建资源，调用者必须重复尺寸。",
+    "ResourceStore 私有 names 映射路径到会话内 ResourceId，未提供枚举和路径查询；LuaImage 没有元数据属性。",
+    "Workspace.bindings 保留会话加载过的持久资源，包括已移除脚本引用的资源；未声明的磁盘 EXR 未扫描。",
+    "Document 的编辑目标和 PointMapping 在成功加载后固定；当前没有交互式 Lua 控制台。"
+  ],
+  "proposal": {
+    "identity": "以规范化的工作区相对路径作为用户可复制引用；不暴露会话内数字 ID 作为持久名称。",
+    "catalog": "向 Lua 提供已加载持久 Resource 的路径、尺寸、保存状态与引用；不枚举笔画临时资源或图像图中间结果。磁盘 EXR 候选单独标记为未加载，浏览只读取目录/必要文件头，不自动解码并上传全部图像。",
+    "lookup": "拟增加 resource(path) 取得已有资源：内存优先，磁盘文件读取尺寸，不存在时报错；现有带尺寸形式保留明确新建透明资源的能力。API 名称和目录结构尚未定稿。",
+    "reference": "取得的是 Resource 身份引用，不是像素快照；后续绘画、撤销和重做继续通过该身份解析当前版本。",
+    "presentation": "Lua、GUI、终端复用同一份资源事实。优先提议由正在运行的 GUI 进程打印资源清单，支持复制路径到 Lua，再沿用保存自动更新；普通独立 CLI 无法查看 GUI 未保存的内存资源。入口偏好已询问用户，尚未决定。",
+    "policy": "Rust 提供枚举、查找与必要文件 I/O；Lua 决定筛选、组织、图像图和编辑选择策略。",
+    "edit_occurrence": "Resource 引用可以用于构图；选择绘画目标仍需 edit.resource 与 edit.path，以明确所用的 MeshMap 显示实例。",
+    "lifecycle": "初版沿用脚本加载与原子发布边界。目录和按路径获取不等于已实现运行时命令执行或点击切换目标；若选择交互式 Lua 控制台，需要进一步明确当前文档状态的更新契约。",
+    "gpu": "目录与引用均使用 CPU 已有元数据；资源发现和查找不下载像素。"
+  },
+  "code_references": [
+    "glaphica/src/storage.rs",
+    "glaphica/src/workspace.rs",
+    "glaphica/src/script.rs",
+    "glaphica/src/main.rs"
+  ],
+  "validation": "只读联合分析；本轮未改应用代码，未运行测试。"
+}

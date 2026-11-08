@@ -1,0 +1,61 @@
+{
+  "observed_at": "2026-11-08T18:27:48+08:00",
+  "scope": "只读源码专项审查，未实施重构或新增测试。",
+  "findings": [
+    {
+      "id": "graph-topology",
+      "locations": "graph.rs:77; script.rs:141,426; stroke.rs:852; gpu_graph.rs:252",
+      "proposal": "统一 Node 子节点顺序、输出尺寸和依赖遍历；再考虑共享图执行计划。"
+    },
+    {
+      "id": "dab-scheduling",
+      "locations": "stroke.rs:708,742",
+      "proposal": "CPU/GPU 共用解析全部读源再执行全部写入的调度。"
+    },
+    {
+      "id": "tick",
+      "locations": "main.rs:469; stroke.rs:680",
+      "proposal": "删除 App 重算时间序号，由 Engine.tick 返回更新事实。"
+    },
+    {
+      "id": "interaction",
+      "locations": "main.rs:568,579,662,887",
+      "proposal": "统一结束笔触、取消、错误与失焦的状态收尾，以及动作入口。"
+    },
+    {
+      "id": "brushes",
+      "locations": "examples/eraser.lua; examples/smudge.lua; examples/flat.lua; examples/scatter.lua",
+      "proposal": "将工作区画布、笔刷工厂和参数分离；共享普通 paint 模式。"
+    },
+    {
+      "id": "pixel-ops",
+      "locations": "graph.rs:190; shaders/image.comp:180",
+      "proposal": "用共享像素表达式支持 RoundTip/Pigment 等渲染策略，作为较大的演进设计。"
+    },
+    {
+      "id": "display",
+      "locations": "display.rs:40; shaders/display.comp; shaders/image.comp:30",
+      "proposal": "窗口和导出共享输出变换配置；GPU shaders 共用采样函数。"
+    },
+    {
+      "id": "geometry",
+      "locations": "geometry.rs:59,195,334; script.rs:164",
+      "proposal": "共享预计算三角数据与命中原语；矩形裁剪从恒等 mesh 中分离。"
+    },
+    {
+      "id": "vulkan",
+      "locations": "renderer.rs:23,107,657; gpu.rs:996",
+      "proposal": "合并能力驱动的 Vulkan 初始化、设备选择及缓冲分配。"
+    },
+    {
+      "id": "conversions",
+      "locations": "graph.rs:309; stroke.rs:264,290; gpu_graph.rs:588",
+      "proposal": "资源转 Raster、RGBA 字节编码集中到所属边界。"
+    },
+    {
+      "id": "gpu-abort",
+      "locations": "stroke.rs:200,223,570",
+      "proposal": "统一 GPU 提交失败后的缓存失效及命令中止。"
+    }
+  ]
+}

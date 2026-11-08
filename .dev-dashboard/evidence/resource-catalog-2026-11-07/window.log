@@ -1,0 +1,10 @@
+Lua resource discovery and size-free lookup passed
+Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Watching /tmp/glaphica-catalog-window-2w7i6wed/glaphica.lua — save in an external editor to update the GUI
+Glaphica resources — committed state; L in the window lists again:
+  State        Size           Lua reference
+  saved        256 x 320      resource("images/ink.exr")
+  on disk      not loaded     resource("images/nested/颜料\"备用.exr")
+  on disk      not loaded     resource("images/unselected.exr")
+GPU stats: Some(GpuStats { dispatches: 286, dispatch_pixels: 3048872, submissions: 15, waits: 3, upload_bytes: 1310928, readback_bytes: 0, allocations: 115, reused_allocations: 182, allocated_bytes: 166887840, peak_allocated_bytes: 166887840 })

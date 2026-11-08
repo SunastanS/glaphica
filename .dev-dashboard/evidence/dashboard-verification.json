@@ -1,0 +1,18 @@
+{
+  "observed_at": "2026-11-06T15:34:33+00:00",
+  "html_sha256": "e6a9113f1b0483bc3188cb4d7e610c2c4d9d9239be5c84726a809ee014836a82",
+  "snapshot_sha256": "f80414d84c2ecc0d41cebbbbe234db1f3171e2ed5d3abe02639865c6ffff67c6",
+  "checks": {
+    "schema_and_build": "passed",
+    "desktop_view_and_evidence_disclosure": "passed",
+    "performance_tab_and_cross_view_evidence_link": "passed",
+    "decisions_disclosure": "passed",
+    "viewport_390x844": "passed; document clientWidth=scrollWidth=375 (scrollbar excluded)",
+    "console_errors_and_warnings": []
+  },
+  "method": "The in-app browser disallows file URLs. The identical generated HTML was served from an exact-path, loopback-only temporary preview; no directory or project files exposed. The HTML contains inline CSS, JS and JSON, and does not require that preview server. No app tests or performance profiling were rerun for this dashboard.",
+  "screenshots": [
+    "evidence/dashboard-desktop.jpg",
+    "evidence/dashboard-mobile.jpg"
+  ]
+}

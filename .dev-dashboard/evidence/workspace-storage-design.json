@@ -1,0 +1,61 @@
+{
+  "observed_at": "2026-11-07T01:56:52+08:00",
+  "source_ref": "a328871 + worktree:cb22c17e1d57",
+  "stage": "design only; storage code not implemented",
+  "user_direction": "文件夹工作区，每个图像资源保存成独立图像文件",
+  "confirmed_format": "EXR 无损保存原始资源；PNG 用于导入导出",
+  "layout": [
+    "glaphica.lua",
+    "images/ink.exr",
+    "images/mask.exr"
+  ],
+  "script": "保存工作区内原始 Lua 源文件，继续使用现有文件监控。源文件负责构造图像图、MeshMap、编辑目标与笔刷逻辑；不序列化 Lua VM、闭包或另一份图结构。",
+  "persistent_unit": "一个持久 Resource 对应一个图像文件；多个显示实例、MeshMap 与合成节点共享原资源，不各自烘焙。程序可重建的 solid/tip 等不自动保存。",
+  "resource_binding": {
+    "proposed_lua": "local ink = resource(\"images/ink.exr\", 256, 320)",
+    "identity": "规范化的工作区相对文件路径作为持久身份，无额外 name-to-file manifest。具体路径输入验证属于加载边界。",
+    "first_resolution": "有文件则加载固定 RGBA HALF 数据并核对声明尺寸；首次创建的新路径用声明尺寸建立透明 Resource。图像文件的同路径内存版本已存在时直接复用。",
+    "reload": "Lua 热重载继续使用已解析的内存版本，不从磁盘覆盖未保存笔迹。外部修改资源图片的自动重载不在首版范围。",
+    "rename": "文件名与 Lua 引用同时修改；首版不引入 UUID 重命名映射。"
+  },
+  "image_encoding": {
+    "format": "OpenEXR",
+    "channels": "RGBA HALF",
+    "compression": "lossless ZIP proposed",
+    "values": "保留 Resource 的原始 f16 数值；颜色资源沿用线性、预乘 Alpha；不做显示色彩转换、不叠加背景。数据型资源也按原始通道保存。",
+    "dimensions": "每个文件保存自己的完整宽高，不依赖 tile 或文档显示尺寸。"
+  },
+  "save": {
+    "scope": "所有已加载且绑定工作区路径的持久资源，包括本轮脚本已暂时移除引用但仍有待保存内容的资源。无需扫描加载整个图像目录。",
+    "version": "保存当前已提交版本，活动笔画结束或取消后执行；临时颜料、缓存和首版撤销历史不落盘。",
+    "dirty": "比较当前资源版本身份与最后成功保存的版本；新建资源保存基线为空，即使透明也首次写盘。每个改变的资源整张写入，不做 tile 增量文件。",
+    "io": "写同目录临时文件后替换正式文件，成功后才更新该文件的保存基线。首版仅保证单文件完整替换，不声称整个目录为一次跨文件事务。",
+    "unreferenced": "删除 Lua 引用不自动删除图像文件或丢弃待保存的内容。",
+    "gpu": "仅显式保存改变的资源时读回其提交版本；CPU 做文件编解码与压缩，绘画/预览/历史仍 GPU 驻留。打开时解码并上传，显示实例不分别读回。"
+  },
+  "source_ownership": "外部编辑器负责保存 Lua，GUI 保存图像时不重写用户代码。目录中的代码可能是尚未修好的草稿；重新打开需要有效 Lua。恢复最后可运行脚本的备份不在本轮最小设计中。",
+  "implementation_steps": [
+    "工作区相对路径与持久 Resource 绑定",
+    "EXR RGBA HALF 原始资源读写与重新打开",
+    "按资源版本判断待保存并接入显式保存操作",
+    "验证像素无损往返、共享显示实例、热重载不覆盖未保存笔迹、移除引用后仍保存未存资源"
+  ],
+  "references": [
+    {
+      "title": "OpenEXR Technical Introduction",
+      "url": "https://openexr.com/en/latest/TechnicalIntroduction.html",
+      "supports": "HALF channels, premultiplied color convention and lossless ZIP compression"
+    },
+    {
+      "title": "PNG Specification Third Edition",
+      "url": "https://www.w3.org/TR/png/",
+      "supports": "Integer sample representation and unassociated alpha"
+    }
+  ],
+  "code_observations": [
+    "ResourceStore names map to runtime IDs; image versions are immutable Arc values.",
+    "painting.lua shares ink between two Mesh display instances.",
+    "Document::load stages resource declarations; failed candidates do not publish resources.",
+    "Current GPU resources preserve f16 values in f32 buffers."
+  ]
+}

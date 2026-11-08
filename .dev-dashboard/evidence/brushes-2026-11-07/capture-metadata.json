@@ -1,0 +1,74 @@
+{
+  "observed_at": "2026-11-07T01:08:48+08:00",
+  "revision": "a328871 + worktree:50de1813ebbe",
+  "environment": "Linux / NVIDIA GeForce RTX 3090 / release / VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation / VK_LAYER_VALIDATE_SYNC=1",
+  "capture_command": "cargo run --release --offline --example brush_preview",
+  "capture_source": "capture.rs (temporary example removed after capture)",
+  "images": "Actual GPU results exported as white-composited sRGB PPM, then lossless PNG; contact sheet only scales and labels them. Not application screenshots.",
+  "files": [
+    {
+      "path": "airbrush.png",
+      "sha256": "b42a0d352565b39e00408ba6231164a1a4f2aa82f8db1baafc69222cc7702e9b"
+    },
+    {
+      "path": "airbrush.ppm",
+      "sha256": "b07f1b3433c7c3f20b3dfe4fcee423c1c0b342d8bed1c21d02393a31fb86ee43"
+    },
+    {
+      "path": "capture.rs",
+      "sha256": "494d706f1a6b6d5f402b3e6381b364617d7e9e8bf18d783f28e481ff93843292"
+    },
+    {
+      "path": "contact-sheet.png",
+      "sha256": "ebf8374b754b35885a02dbaf9406350d899a96cf3c0b623844866bec8ac75b68"
+    },
+    {
+      "path": "eraser.png",
+      "sha256": "3a6eccbb6ec74f8da8979ca2855cf05dd4484d6d5f6f0230b3866a499bf86a1e"
+    },
+    {
+      "path": "eraser.ppm",
+      "sha256": "694806cd98bb7582850b6b85a08b7d5dc675f3b56a641c36adcdf6ac858e76a9"
+    },
+    {
+      "path": "flat.png",
+      "sha256": "2499db69cad060949dc6123334b01a213826d7b686e8b4918f5dece2c6563f1a"
+    },
+    {
+      "path": "flat.ppm",
+      "sha256": "28a2be7a11fbb73e40bb9499d63f9fcdbd9b281d5b3953b8ce884bfd63ce350e"
+    },
+    {
+      "path": "painting.png",
+      "sha256": "539a7ef38835e0d79928d6091a2ebcf5d3dfd3e55733658dd268c5b313b80382"
+    },
+    {
+      "path": "painting.ppm",
+      "sha256": "bfe2e7ad12185a11beb0b19abbf83a06804a5572c0833e3c19126e1fe1bb293c"
+    },
+    {
+      "path": "scatter.png",
+      "sha256": "1be2bd44ac5a3f04fef22fa83c4ffacb59fc302d0d211c3cf67c564235939c4f"
+    },
+    {
+      "path": "scatter.ppm",
+      "sha256": "a07f3a09f53b58a96a6473fc047f4930bd6a9c8347caef1d3b5ec8a56201a1ed"
+    },
+    {
+      "path": "smudge.png",
+      "sha256": "dea24fe769ffd8b282ebb65fa3d035bac2de7cb2d1e77a1354fbf648b91d6431"
+    },
+    {
+      "path": "smudge.ppm",
+      "sha256": "31c24aa3a1c4ddbd01e1641d7971bb8160aff6aa8b5a05a774b95bfe9803ecac"
+    },
+    {
+      "path": "source-manifest.json",
+      "sha256": "5b59f633eb0f8f3565c65599db39608d497cb222fb20f187a8d90c0d6f814bc3"
+    },
+    {
+      "path": "stats.json",
+      "sha256": "d003434e8d964216939e30318d884de67b21651e4f4bcc7bf5f0e926c4e61af3"
+    }
+  ]
+}

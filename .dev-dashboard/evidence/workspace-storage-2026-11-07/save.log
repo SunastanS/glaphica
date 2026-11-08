@@ -1,0 +1,5 @@
+Exported /tmp/glaphica-workspace-1s2_qfv0/before.ppm
+Created /tmp/glaphica-workspace-1s2_qfv0/work/glaphica.lua
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Glaphica: Saved 1 image resource(s)
+GPU stats: Some(GpuStats { dispatches: 286, dispatch_pixels: 3048872, submissions: 16, waits: 7, upload_bytes: 208, readback_bytes: 5406720, allocations: 117, reused_allocations: 181, allocated_bytes: 172294560, peak_allocated_bytes: 172294560 })

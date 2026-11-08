@@ -1,0 +1,152 @@
+{
+  "observed_at": "2026-11-07T02:51:03+08:00",
+  "revision": "a328871 + worktree:26bc34d0d613",
+  "source_sha256": "26bc34d0d61360056bcfcb83d9dfe55c5462fdc78cfd3cb91158412996595592",
+  "hash_method": "SHA256 of ordered path + NUL + file SHA256 + LF; Cargo manifests/lock, src, examples, tests",
+  "files": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "2560ee94d9a9aaa708d8178a1856bd643c89f967385a973c2101967ea559e822"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "3ec4775853dfbe22390fa658ef57a7dfdfcba90b9d41fb9c979ed791258170b3"
+    },
+    {
+      "path": "glaphica/Cargo.toml",
+      "sha256": "a2f6ff2205bdd74785df58b57d2c1b2101678273abf0e419f3bfe1662111f8b8"
+    },
+    {
+      "path": "glaphica/examples/airbrush.lua",
+      "sha256": "c7ff2aca11a64c2e09e635b22e084e528babbede74aec0a5231bbfb660defbed"
+    },
+    {
+      "path": "glaphica/examples/eraser.lua",
+      "sha256": "c619673a56a041c439bd43129af19bffd21c197f215a14ef96edd71bd0418a6f"
+    },
+    {
+      "path": "glaphica/examples/feedback.lua",
+      "sha256": "5686f18c0b36a3dd09485d637841a8649262ce29f50facd36f41ea9b04c5543b"
+    },
+    {
+      "path": "glaphica/examples/flat.lua",
+      "sha256": "b070aa5166279dc05365ab1ef78c6cb2a1154290a2330be37fa05852c36d1a94"
+    },
+    {
+      "path": "glaphica/examples/logic.lua",
+      "sha256": "fae742ce1151d0147e38112cea0d6761b3e396a26c4cffcb04840055cc2ddffa"
+    },
+    {
+      "path": "glaphica/examples/painting.lua",
+      "sha256": "70d57198a579266a59fab8aba7d057bcf3066078cd75e5d651dd1f674282adeb"
+    },
+    {
+      "path": "glaphica/examples/scatter.lua",
+      "sha256": "41961832006c564b4ef3a149caa0a2858cdec19f7e45af4e8d2b82a98274245c"
+    },
+    {
+      "path": "glaphica/examples/smudge.lua",
+      "sha256": "ce905dd5cb2041154ec6673f99fae21a1506bbc8b536b6bba5c73f936d4a798a"
+    },
+    {
+      "path": "glaphica/src/display.rs",
+      "sha256": "83f4c3e6a749f7b56e2c60f17bbd04271db6322f6220d6e544bcc8dd76e93f8a"
+    },
+    {
+      "path": "glaphica/src/geometry.rs",
+      "sha256": "b77b4ccb1cb679efea488bc3768976874b407c4dfb2aa76a506319c85d9193cf"
+    },
+    {
+      "path": "glaphica/src/gpu.rs",
+      "sha256": "fc59f98f8a8eb61cb06c3d02915dc969f4206cf62083ac83a0ae9f1eccb628ce"
+    },
+    {
+      "path": "glaphica/src/gpu_graph.rs",
+      "sha256": "58166a6d57c4e14a20ba4720bd7ed145f4bd662135dfb7c926d3025710575ce1"
+    },
+    {
+      "path": "glaphica/src/graph.rs",
+      "sha256": "e2032cf628f266d37996c6a63d964ebfd13f71c9e75b0b22f40e0afad0639ccd"
+    },
+    {
+      "path": "glaphica/src/image_file.rs",
+      "sha256": "75a8da30182a04cd6962b762e093bb2a13dd55068af042d40374bd04dcb20bad"
+    },
+    {
+      "path": "glaphica/src/lib.rs",
+      "sha256": "c1cd0d8877c7b34cc4402ad15753e75fe70d85f648c0d78d0a1c386445e111ea"
+    },
+    {
+      "path": "glaphica/src/live_reload_tests.rs",
+      "sha256": "1cc58d3d8371d898b927de4929534a8affb96ea9a3681446c3566d56f7975fbd"
+    },
+    {
+      "path": "glaphica/src/main.rs",
+      "sha256": "89e808de90b4d8021b9ef7578357824f71bce7595694326f62505959012ee7ff"
+    },
+    {
+      "path": "glaphica/src/renderer.rs",
+      "sha256": "11a8da20001a55d596d9d2acbbc95728d12209795b51ddd412562d4149a03118"
+    },
+    {
+      "path": "glaphica/src/script.rs",
+      "sha256": "6d798b3d0990aba3cfad98973de54c0f0e29188faa4fe731977931fd7afff28f"
+    },
+    {
+      "path": "glaphica/src/shaders/display.comp",
+      "sha256": "4ce0907dc4b15f5c05c746d171926d5e08ae2e45a2ccb97d44fd34347a73eeb1"
+    },
+    {
+      "path": "glaphica/src/shaders/display.comp.spv",
+      "sha256": "5bea947416e08832545946b94d862287f9a29273e2cc3bc1a9291bcdf78a024c"
+    },
+    {
+      "path": "glaphica/src/shaders/image.comp",
+      "sha256": "c4c632d4dc4dc38a5861c883a747d436da3f80884e2a4cffca84d794da6c7797"
+    },
+    {
+      "path": "glaphica/src/shaders/image.comp.spv",
+      "sha256": "b1e866d95f89c5653d50a49b4c6fbd11dd9a438f82b907e8c82fd95e6d9448d4"
+    },
+    {
+      "path": "glaphica/src/storage.rs",
+      "sha256": "3a12d6ce82fc8c6e41265c9e32e506b9abf1722b322a99d1a72118b53e594ddc"
+    },
+    {
+      "path": "glaphica/src/stroke.rs",
+      "sha256": "8b9b4bcdafee22e34dcf7ed39c7ece27f892e0b24e87bb8587dc0fe3e73527b5"
+    },
+    {
+      "path": "glaphica/src/workspace.rs",
+      "sha256": "8850f5a115ce9fbb92bb64a6574d2095cde51bae8f319bd30ee5cf7857b67962"
+    },
+    {
+      "path": "glaphica/tests/brush_contracts.rs",
+      "sha256": "c4a37118618621f5a7f3311ee5c2fd38c33da1e2cc143277d6ada4bd7856e331"
+    },
+    {
+      "path": "glaphica/tests/gpu.rs",
+      "sha256": "873a0909cbd1681ed47443bdab03ef3d1b8f87851a1c1cadc1ae04eeba31fb21"
+    },
+    {
+      "path": "glaphica/tests/gpu_resident.rs",
+      "sha256": "1302bd00e353ed21755b3c71d01ee42554b6868df017476a075b249d1344a32f"
+    },
+    {
+      "path": "glaphica/tests/mapping.rs",
+      "sha256": "41118b00f11d2bfa53123a2bb83bf853546ab46c76292f221662e332895f4175"
+    },
+    {
+      "path": "glaphica/tests/resource_catalog.rs",
+      "sha256": "4ccdd3fa7fd25eec3e1fde67026ea3257a15812f6705b56df252e7a5b9b153e8"
+    },
+    {
+      "path": "glaphica/tests/semantics.rs",
+      "sha256": "32b3aa41af8f7808a85acadcda65bf5fd2fc9296b0790a930a99f001c8cd4e1b"
+    },
+    {
+      "path": "glaphica/tests/workspace.rs",
+      "sha256": "aa5a3f332578cccf0e4391ca234b54c5e57a1d8a45f498c7de975310f437e337"
+    }
+  ]
+}

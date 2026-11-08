@@ -1,0 +1,64 @@
+{
+  "observed_at": "2026-11-06T23:44:20+08:00",
+  "revision": "a328871 + worktree:a8346dc84ba5",
+  "method": "Read-only reasoning over Lua adapter, graph operators, stamp rasterization and source/write ordering; no new runtime test.",
+  "loading": "--script path.lua; edit then R; ordinary Lua functions/configuration tables/closures for reuse. package/require not exposed currently; cross-file loading is a usability concern.",
+  "candidate_brushes": [
+    {
+      "name": "圆笔 / 力度响应",
+      "capability": "amount 曲线、半径变化、opacity 分层与目标 Image 坐标",
+      "finding": "当前 Lua 可表达；输入 amount 可变不等于已支持真实数位板。",
+      "sources": [
+        "glaphica/examples/painting.lua",
+        "glaphica/src/script.rs:65"
+      ]
+    },
+    {
+      "name": "喷枪",
+      "capability": "空间采样与停留定时出墨",
+      "finding": "已有示例；当前调度支持 spacing + interval。",
+      "sources": [
+        "glaphica/examples/airbrush.lua"
+      ]
+    },
+    {
+      "name": "散点 / 多头",
+      "capability": "随机数、循环、多次 stamp、笔内状态与固定 tip 复用",
+      "finding": "当前 Lua 可表达；未提供真实图片纹理导入。",
+      "sources": [
+        "glaphica/examples/logic.lua",
+        "glaphica/src/script.rs:438"
+      ]
+    },
+    {
+      "name": "方向扁头",
+      "capability": "非圆 tip 的长宽比及连续随轨迹旋转",
+      "finding": "固定角度可用 Mesh 预制；当前逐 stamp 参数没有通用仿射采样变换。",
+      "sources": [
+        "glaphica/src/script.rs:447",
+        "glaphica/src/stroke.rs:699"
+      ]
+    },
+    {
+      "name": "软橡皮",
+      "capability": "按笔迹局部降低已有 alpha，保留半透明颜色语义",
+      "finding": "当前图像算子缺明确的局部遮罩 / destination-out 运算；普通 Over 不能代替擦除。",
+      "sources": [
+        "glaphica/src/graph.rs:11"
+      ]
+    },
+    {
+      "name": "取色拖抹",
+      "capability": "回采画布颜色、跨 dab 反馈、按笔尖遮罩混合或替换",
+      "finding": "可回采上一 dab 图像，但现有写入为叠加，缺直接的独立 tip mask 与受控混合；feedback.lua 只回采同笔颜料并赋固定色。",
+      "sources": [
+        "glaphica/examples/feedback.lua",
+        "glaphica/src/stroke.rs:610",
+        "glaphica/src/stroke.rs:699",
+        "glaphica/src/graph.rs:11"
+      ]
+    }
+  ],
+  "selection_status": "proposed; user asked via asynchronous question",
+  "principle": "由笔刷推导通用原语；不先为 Rust 增加产品笔刷概念或插件生命周期。"
+}

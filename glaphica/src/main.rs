@@ -1,3 +1,945 @@
-fn main() {
-    println!("Hello, world!");
+mod display;
+mod renderer;
+
+#[cfg(test)]
+mod live_reload_tests;
+
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use glaphica::{
+    geometry::{self, Point},
+    script::Document,
+    storage::Color,
+    stroke::{BrushInput, Engine, Frame},
+    workspace::Workspace,
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::PhysicalSize,
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::{KeyCode, ModifiersState, PhysicalKey},
+    window::{Window, WindowId},
+};
+
+use display::View;
+use renderer::Renderer;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const DEFAULT_SCRIPT: &str = include_str!("../examples/painting.lua");
+const SCRIPT_POLL_INTERVAL: Duration = Duration::from_millis(250);
+const PALETTE: [Color; 4] = [
+    [0.03, 0.35, 0.62, 1.0],
+    [0.95, 0.21, 0.08, 1.0],
+    [0.12, 0.58, 0.32, 1.0],
+    [0.12, 0.09, 0.18, 1.0],
+];
+
+#[derive(Default)]
+struct Options {
+    workspace: Option<PathBuf>,
+    script: Option<PathBuf>,
+    output: Option<PathBuf>,
+    demo: bool,
+    smoke: bool,
+    cpu: bool,
+    stats: bool,
+    save: bool,
+}
+
+struct WatchedScript {
+    path: PathBuf,
+    observed: std::result::Result<String, String>,
+    pending: bool,
+    deadline: Instant,
+}
+
+impl WatchedScript {
+    fn new(path: PathBuf, source: String) -> Self {
+        Self {
+            path,
+            observed: Ok(source),
+            pending: false,
+            deadline: Instant::now() + SCRIPT_POLL_INTERVAL,
+        }
+    }
+
+    fn read(&self) -> std::result::Result<String, String> {
+        std::fs::read_to_string(&self.path)
+            .map_err(|error| format!("{}: {error}", self.path.display()))
+    }
+
+    fn poll(
+        &mut self,
+        now: Instant,
+        can_apply: bool,
+    ) -> Option<std::result::Result<String, String>> {
+        if now < self.deadline {
+            return None;
+        }
+        self.deadline = now + SCRIPT_POLL_INTERVAL;
+        let observed = self.read();
+        if observed != self.observed {
+            self.observed = observed;
+            self.pending = true;
+        } else if self.pending && can_apply {
+            // Two equal reads avoid applying the truncate/write phase of an editor save.
+            self.pending = false;
+            return Some(self.observed.clone());
+        }
+        None
+    }
+
+    fn read_now(&mut self) -> std::result::Result<String, String> {
+        self.observed = self.read();
+        self.pending = false;
+        self.observed.clone()
+    }
+}
+
+fn main() -> Result<()> {
+    let mut options = Options::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(argument) = args.next() {
+        match argument.as_str() {
+            "--workspace" => {
+                options.workspace = Some(args.next().ok_or("--workspace needs a directory")?.into())
+            }
+            "--script" => {
+                options.script = Some(args.next().ok_or("--script needs a Lua path")?.into())
+            }
+            "--headless" => {
+                options.output = Some(
+                    args.next()
+                        .ok_or("--headless needs an output.ppm path")?
+                        .into(),
+                )
+            }
+            "--demo" => options.demo = true,
+            "--stats" => options.stats = true,
+            "--save" => options.save = true,
+            "--smoke-test" => options.smoke = true,
+            "--backend" => match args.next().as_deref() {
+                Some("cpu") => options.cpu = true,
+                Some("gpu") => options.cpu = false,
+                _ => return Err("--backend must be gpu or cpu".into()),
+            },
+            "--help" | "-h" => {
+                println!(
+                    "Glaphica [--workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--backend gpu|cpu] [--stats]\n\
+                    Drag: paint | Middle drag: pan | Wheel: zoom | F: fit\n\
+                    Esc: cancel | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: history\n\
+                    1-4: color | [ ]: radius | R: retry Lua | L: list resources | Ctrl+S: save resources | S: export glaphica-export.ppm\n\
+                    GUI watches glaphica.lua in the workspace (current directory by default). Save Lua to update."
+                );
+                return Ok(());
+            }
+            _ => return Err(format!("unknown argument: {argument}").into()),
+        }
+    }
+    if options.smoke && options.output.is_some() {
+        return Err("--smoke-test requires a window; do not combine it with --headless".into());
+    }
+    if options.workspace.is_some() && options.script.is_some() {
+        return Err("choose --workspace or --script, not both".into());
+    }
+    if options.save
+        && (options.output.is_none() || (options.workspace.is_none() && options.script.is_none()))
+    {
+        return Err(
+            "--save requires --headless and either --workspace or --script; use Ctrl+S in the GUI"
+                .into(),
+        );
+    }
+    let mut app = App::new(&options)?;
+    if options.demo && !options.smoke {
+        demo(&mut app.engine, &app.document)?;
+        app.refresh()?;
+    }
+    if let Some(output) = options.output {
+        if options.save {
+            app.save_workspace()?;
+        }
+        app.update_frame()?;
+        display::export(&app.engine.read_frame(&app.frame)?, &output)?;
+        println!("Exported {}", output.display());
+        if options.stats {
+            eprintln!("GPU stats: {:?}", app.engine.gpu_stats());
+        }
+        return Ok(());
+    }
+    EventLoop::new()?.run_app(&mut app)?;
+    if options.stats {
+        eprintln!("GPU stats: {:?}", app.engine.gpu_stats());
+    }
+    if let Some(error) = app.fatal {
+        return Err(error.into());
+    }
+    if options.smoke && !app.smoke_complete {
+        return Err("Vulkan smoke test ended before painting and resize completed".into());
+    }
+    Ok(())
+}
+
+fn resource_reference(path: &str) -> String {
+    let mut reference = String::from("resource(\"");
+    for character in path.chars() {
+        match character {
+            '\\' | '"' => {
+                reference.push('\\');
+                reference.push(character);
+            }
+            character if character.is_control() => {
+                for byte in character.encode_utf8(&mut [0; 4]).bytes() {
+                    reference.push_str(&format!("\\{byte:03}"));
+                }
+            }
+            _ => reference.push(character),
+        }
+    }
+    reference.push_str("\")");
+    reference
+}
+
+fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), String> {
+    let target = engine.resources.get(document.target)?;
+    let (width, height) = (target.width as f32, target.height as f32);
+    for (line, color) in PALETTE[..3].iter().enumerate() {
+        let before = engine.resources.get(document.target)?;
+        let plan = document.stroke_plan(&engine.resources, 1.0, Some(*color))?;
+        engine.begin(plan)?;
+        let inputs: Vec<_> = (0..=96)
+            .map(|step| {
+                let t = step as f32 / 96.0;
+                BrushInput {
+                    position: [
+                        (0.13 + 0.74 * t) * width,
+                        (0.25
+                            + line as f32 * 0.24
+                            + 0.06 * (t * std::f32::consts::TAU * 1.5).sin())
+                            * height,
+                    ],
+                    amount: 1.0,
+                }
+            })
+            .collect();
+        engine.feed_path(&inputs)?;
+        if !engine.commit()? {
+            return Err("demo stroke did not change the target resource".into());
+        }
+        let after = engine.resources.get(document.target)?;
+        if !engine.undo()? || engine.resources.get(document.target)? != before {
+            return Err("demo undo did not restore the previous resource version".into());
+        }
+        if !engine.redo()? || engine.resources.get(document.target)? != after {
+            return Err("demo redo did not restore the committed resource version".into());
+        }
+    }
+    Ok(())
+}
+
+struct App {
+    engine: Engine,
+    document: Document,
+    workspace: Option<Workspace>,
+    save_pending: bool,
+    script: Option<WatchedScript>,
+    script_status: String,
+    frame: Frame,
+    frame_dirty: bool,
+    view: View,
+    renderer: Option<Renderer>,
+    cursor: Point,
+    modifiers: ModifiersState,
+    left: bool,
+    middle: bool,
+    previous_document: Option<Point>,
+    previous_resource: Option<Point>,
+    started: Option<Instant>,
+    timer: Option<Instant>,
+    tick_index: u64,
+    radius_scale: f32,
+    color: Option<usize>,
+    status: String,
+    smoke: bool,
+    smoke_complete: bool,
+    frames: u32,
+    watchdog: Instant,
+    fatal: Option<String>,
+}
+
+impl App {
+    fn new(options: &Options) -> Result<Self> {
+        let path = options
+            .workspace
+            .as_ref()
+            .map(|root| root.join("glaphica.lua"))
+            .or_else(|| options.script.clone())
+            .or_else(|| {
+                options
+                    .output
+                    .is_none()
+                    .then(|| PathBuf::from("glaphica.lua"))
+            });
+        let path = path
+            .map(|path| std::env::current_dir().map(|cwd| cwd.join(path)))
+            .transpose()?;
+        if options.workspace.is_some() || (options.output.is_none() && options.script.is_none()) {
+            let path = path.as_ref().unwrap();
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+            {
+                Ok(mut file) => {
+                    file.write_all(DEFAULT_SCRIPT.as_bytes())?;
+                    eprintln!("Created {}", path.display());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let source = path
+            .as_ref()
+            .map(std::fs::read_to_string)
+            .transpose()?
+            .unwrap_or_else(|| DEFAULT_SCRIPT.into());
+        let mut engine = Engine::default();
+        if !options.cpu {
+            engine.enable_gpu().map_err(|error| format!(
+                "Vulkan compute initialization failed: {error}. Use --backend cpu for the reference renderer."
+            ))?;
+        }
+        eprintln!("Glaphica backend: {}", engine.backend_name());
+        let name = path
+            .as_ref()
+            .map(|path| path.to_string_lossy())
+            .unwrap_or("builtin.lua".into());
+        let mut workspace = path
+            .as_ref()
+            .map(|path| Workspace::new(path.parent().unwrap().to_owned()))
+            .transpose()?;
+        let (document, frame) = if let Some(workspace) = &mut workspace {
+            workspace.load(&mut engine, &source, &name)?
+        } else {
+            let document = Document::load(&source, &name, &mut engine.resources)?;
+            let frame = engine.render(&document.image)?;
+            (document, frame)
+        };
+        let view = View::fit(1100, 800, frame.dimensions());
+        let script = path.filter(|_| options.output.is_none()).map(|path| {
+            eprintln!(
+                "Watching {} — save in an external editor to update the GUI",
+                path.display()
+            );
+            WatchedScript::new(path, source)
+        });
+        let app = Self {
+            engine,
+            document,
+            workspace,
+            save_pending: false,
+            script,
+            script_status: "Watching · save to update".into(),
+            frame,
+            frame_dirty: false,
+            view,
+            renderer: None,
+            cursor: [0.0; 2],
+            modifiers: ModifiersState::empty(),
+            left: false,
+            middle: false,
+            previous_document: None,
+            previous_resource: None,
+            started: None,
+            timer: None,
+            tick_index: 0,
+            radius_scale: 1.0,
+            color: None,
+            status: "Ready".into(),
+            smoke: options.smoke,
+            smoke_complete: false,
+            frames: 0,
+            watchdog: Instant::now() + Duration::from_secs(15),
+            fatal: None,
+        };
+        app.print_resources();
+        Ok(app)
+    }
+
+    fn print_resources(&self) {
+        let entries = match &self.workspace {
+            Some(workspace) => workspace.catalog(&self.engine.resources),
+            None => Ok(self.engine.resources.catalog()),
+        };
+        match entries {
+            Ok(entries) => {
+                eprintln!("Glaphica resources — committed state; L in the window lists again:");
+                eprintln!("  {:<12} {:<14} Lua reference", "State", "Size");
+                for entry in entries {
+                    let state = if entry.id.is_none() {
+                        "on disk"
+                    } else if entry.dirty {
+                        "unsaved"
+                    } else {
+                        "saved"
+                    };
+                    let size = entry
+                        .size
+                        .map(|(width, height)| format!("{width} x {height}"))
+                        .unwrap_or_else(|| "not loaded".into());
+                    eprintln!(
+                        "  {state:<12} {size:<14} {}",
+                        resource_reference(&entry.path)
+                    );
+                }
+            }
+            Err(error) => eprintln!("Glaphica: resource listing failed: {error}"),
+        }
+    }
+
+    fn refresh(&mut self) -> std::result::Result<(), String> {
+        self.frame_dirty = true;
+        self.redraw();
+        Ok(())
+    }
+
+    fn update_frame(&mut self) -> std::result::Result<(), String> {
+        if self.frame_dirty {
+            self.frame = self.engine.render(&self.document.image)?;
+            self.frame_dirty = false;
+        }
+        Ok(())
+    }
+
+    fn redraw(&self) {
+        if let Some(renderer) = &self.renderer {
+            let script = self
+                .script
+                .as_ref()
+                .map(|script| script.path.display().to_string())
+                .unwrap_or_else(|| "builtin.lua".into());
+            let unsaved = if self
+                .workspace
+                .as_ref()
+                .is_some_and(|workspace| workspace.is_dirty(&self.engine.resources))
+            {
+                " • unsaved images"
+            } else {
+                ""
+            };
+            renderer.window().set_title(&format!(
+                "Glaphica — {}{} | {} | {} | {} | Brush ×{:.2} | {}",
+                script,
+                unsaved,
+                self.script_status,
+                self.status,
+                self.engine.backend_name(),
+                self.radius_scale,
+                "1–4 color · [ ] size · Ctrl+Z undo · Ctrl+S save · R retry · L resources · S export",
+            ));
+            renderer.window().request_redraw();
+        }
+    }
+
+    fn break_input(&mut self) {
+        self.engine.break_path();
+        self.previous_document = None;
+        self.previous_resource = None;
+    }
+
+    fn pause_input(&mut self) -> std::result::Result<(), String> {
+        let changed = self.tick()?;
+        self.break_input();
+        if changed { self.refresh() } else { Ok(()) }
+    }
+
+    fn reset_input(&mut self) {
+        self.break_input();
+        self.started = None;
+        self.timer = None;
+        self.tick_index = 0;
+    }
+
+    fn tick(&mut self) -> std::result::Result<bool, String> {
+        let Some(started) = self.started else {
+            return Ok(false);
+        };
+        let time = started.elapsed().as_secs_f64();
+        let index = self
+            .engine
+            .active_interval()
+            .map(|interval| (time / interval + 1e-9).floor() as u64)
+            .unwrap_or(0);
+        self.engine.tick(time)?;
+        let changed = index != self.tick_index && self.previous_resource.is_some();
+        self.tick_index = index;
+        Ok(changed)
+    }
+
+    fn paint(&mut self) -> std::result::Result<(), String> {
+        let point = self.view.document_point(self.cursor);
+        if !self.engine.is_active() {
+            let Some(mapped) = self.document.mapping.map(point) else {
+                return Ok(());
+            };
+            let color = self.color.map(|index| PALETTE[index]);
+            self.engine.begin(self.document.stroke_plan(
+                &self.engine.resources,
+                self.radius_scale,
+                color,
+            )?)?;
+            self.started = Some(Instant::now());
+            self.timer = self
+                .engine
+                .active_interval()
+                .map(|_| Instant::now() + Duration::from_millis(16));
+            self.tick_index = 0;
+            self.engine.feed_path(&[BrushInput {
+                position: mapped,
+                amount: 1.0,
+            }])?;
+            self.previous_resource = Some(mapped);
+            self.status = "Painting".into();
+        } else {
+            self.tick()?;
+            let paths = self
+                .previous_document
+                .map(|previous| geometry::map_path(previous, point, &self.document.maps))
+                .unwrap_or_else(|| {
+                    self.document
+                        .mapping
+                        .map(point)
+                        .map(|p| vec![vec![p]])
+                        .unwrap_or_default()
+                });
+            if paths.is_empty() {
+                self.engine.break_path();
+                self.previous_resource = None;
+            }
+            for (index, path) in paths.iter().enumerate() {
+                let reconnect = self.previous_resource.is_some_and(|previous| {
+                    (previous[0] - path[0][0]).abs() < 1e-4
+                        && (previous[1] - path[0][1]).abs() < 1e-4
+                });
+                if index > 0 || !reconnect {
+                    self.engine.break_path();
+                }
+                let inputs: Vec<_> = path
+                    .iter()
+                    .map(|&position| BrushInput {
+                        position,
+                        amount: 1.0,
+                    })
+                    .collect();
+                self.engine.feed_path(&inputs)?;
+                self.previous_resource = path.last().copied();
+            }
+            match self.document.mapping.map(point) {
+                None => {
+                    self.engine.break_path();
+                    self.previous_resource = None;
+                }
+                Some(mapped) => {
+                    let same = self.previous_resource.is_some_and(|previous| {
+                        (previous[0] - mapped[0]).abs() < 1e-4
+                            && (previous[1] - mapped[1]).abs() < 1e-4
+                    });
+                    if !same {
+                        self.engine.break_path();
+                        self.engine.feed_path(&[BrushInput {
+                            position: mapped,
+                            amount: 1.0,
+                        }])?;
+                        self.previous_resource = Some(mapped);
+                    }
+                }
+            }
+        }
+        self.previous_document = Some(point);
+        self.refresh()
+    }
+
+    fn finish(&mut self) -> std::result::Result<(), String> {
+        if self.engine.is_active() {
+            self.tick()?;
+            self.engine.commit()?;
+            self.status = "Stroke committed".into();
+            self.refresh()?;
+        }
+        self.reset_input();
+        Ok(())
+    }
+
+    fn edit_error(&mut self, error: String) {
+        eprintln!("Glaphica: {error}");
+        self.engine.cancel();
+        self.left = false;
+        self.reset_input();
+        self.status = error;
+        self.frame_dirty = true;
+        self.redraw();
+    }
+
+    fn fatal(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
+        self.fatal = Some(error.to_string());
+        event_loop.exit();
+    }
+
+    fn apply_script(&mut self, source: &str) -> std::result::Result<(), String> {
+        let name = self
+            .script
+            .as_ref()
+            .map(|script| script.path.to_string_lossy())
+            .unwrap_or("builtin.lua".into());
+        let (document, frame) =
+            self.workspace
+                .as_mut()
+                .unwrap()
+                .load(&mut self.engine, source, &name)?;
+        self.document = document;
+        self.frame = frame;
+        self.frame_dirty = false;
+        self.break_input();
+        Ok(())
+    }
+
+    fn script_result(&mut self, source: std::result::Result<String, String>) {
+        match source.and_then(|source| self.apply_script(&source)) {
+            Ok(()) => {
+                self.script_status = "Lua updated · watching".into();
+                eprintln!("Glaphica: Lua updated");
+                self.print_resources();
+            }
+            Err(error) => {
+                eprintln!("Glaphica: script update failed; keeping the previous document\n{error}");
+                self.script_status = format!(
+                    "Lua error: {} · previous version active",
+                    error.lines().next().unwrap_or(&error)
+                );
+            }
+        }
+        self.redraw();
+    }
+
+    fn poll_script(&mut self, now: Instant) {
+        let can_apply = !self.engine.is_active() && !self.left;
+        if let Some(source) = self
+            .script
+            .as_mut()
+            .and_then(|script| script.poll(now, can_apply))
+        {
+            self.script_result(source);
+        }
+    }
+
+    fn save_workspace(&mut self) -> std::result::Result<(), String> {
+        let count = self.workspace.as_mut().unwrap().save(&self.engine)?;
+        self.status = if count == 0 {
+            "Images already saved".into()
+        } else {
+            format!("Saved {count} image resource(s)")
+        };
+        eprintln!("Glaphica: {}", self.status);
+        self.print_resources();
+        self.redraw();
+        Ok(())
+    }
+
+    fn flush_save(&mut self) -> std::result::Result<(), String> {
+        if self.save_pending && !self.engine.is_active() && !self.left {
+            self.save_pending = false;
+            self.save_workspace()?;
+        }
+        Ok(())
+    }
+
+    fn key(&mut self, key: KeyCode) -> std::result::Result<(), String> {
+        if self.modifiers.control_key() && key == KeyCode::KeyS {
+            self.save_pending = true;
+            if self.engine.is_active() || self.left {
+                self.status = "Save queued until the stroke ends".into();
+                self.redraw();
+            }
+            return self.flush_save();
+        }
+        let history = self.modifiers.control_key() && matches!(key, KeyCode::KeyZ | KeyCode::KeyY);
+        if (history || key == KeyCode::KeyR) && self.engine.is_active() {
+            self.status = "Finish or cancel the current stroke first".into();
+            self.redraw();
+            return Ok(());
+        }
+        if history {
+            if key == KeyCode::KeyY || self.modifiers.shift_key() {
+                self.engine.redo()?;
+                self.status = "Redo".into();
+            } else {
+                self.engine.undo()?;
+                self.status = "Undo".into();
+            }
+            return self.refresh();
+        }
+        match key {
+            KeyCode::KeyL => {
+                self.print_resources();
+                self.status = "Resource list printed to terminal".into();
+            }
+            KeyCode::Escape => {
+                self.engine.cancel();
+                self.left = false;
+                self.reset_input();
+                self.status = "Stroke cancelled".into();
+                self.refresh()?;
+            }
+            KeyCode::Digit1 => self.color = Some(0),
+            KeyCode::Digit2 => self.color = Some(1),
+            KeyCode::Digit3 => self.color = Some(2),
+            KeyCode::Digit4 => self.color = Some(3),
+            KeyCode::BracketLeft => self.radius_scale = (self.radius_scale / 1.25).max(0.125),
+            KeyCode::BracketRight => self.radius_scale = (self.radius_scale * 1.25).min(8.0),
+            KeyCode::KeyF => {
+                self.pause_input()?;
+                if let Some(renderer) = &self.renderer {
+                    let size = renderer.window().inner_size();
+                    self.view = View::fit(size.width, size.height, self.frame.dimensions());
+                }
+            }
+            KeyCode::KeyR => {
+                let source = self
+                    .script
+                    .as_mut()
+                    .map(WatchedScript::read_now)
+                    .unwrap_or_else(|| Ok(DEFAULT_SCRIPT.into()));
+                self.script_result(source);
+            }
+            KeyCode::KeyS => {
+                self.update_frame()?;
+                display::export(
+                    &self.engine.read_frame(&self.frame)?,
+                    Path::new("glaphica-export.ppm"),
+                )
+                .map_err(|e| e.to_string())?;
+                self.status = "Exported glaphica-export.ppm".into();
+            }
+            _ => return Ok(()),
+        }
+        self.redraw();
+        Ok(())
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.renderer.is_some() {
+            return;
+        }
+        let result = event_loop
+            .create_window(
+                Window::default_attributes()
+                    .with_title("Glaphica")
+                    .with_inner_size(PhysicalSize::new(1100, 800)),
+            )
+            .map_err(|error| -> Box<dyn std::error::Error> { error.into() })
+            .and_then(|window| match self.engine.gpu_context() {
+                Some(context) => Renderer::new_gpu(window, context),
+                None => Renderer::new(window),
+            });
+        match result {
+            Ok(renderer) => {
+                let size = renderer.window().inner_size();
+                self.view = View::fit(size.width, size.height, self.frame.dimensions());
+                self.renderer = Some(renderer);
+                self.redraw();
+            }
+            Err(error) => self.fatal(event_loop, error),
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let result = match event {
+            WindowEvent::CloseRequested => {
+                event_loop.exit();
+                Ok(())
+            }
+            WindowEvent::Resized(_) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize();
+                }
+                Ok(())
+            }
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = self.update_frame() {
+                    self.fatal(event_loop, error);
+                    return;
+                }
+                let mut presented = false;
+                if let Some(renderer) = &mut self.renderer {
+                    let result = match &self.frame {
+                        Frame::Cpu(raster) => renderer
+                            .draw(|w, h, bgra| display::pixels(raster, &self.view, w, h, bgra)),
+                        Frame::Gpu(image) => {
+                            renderer.draw_gpu(image, self.view.scale, self.view.offset)
+                        }
+                    };
+                    match result {
+                        Ok(value) => presented = value,
+                        Err(error) => {
+                            self.fatal(event_loop, error);
+                            return;
+                        }
+                    }
+                }
+                if !presented {
+                    return;
+                }
+                self.frames += 1;
+                if self.smoke {
+                    if self.frames == 1 {
+                        if let Err(error) =
+                            demo(&mut self.engine, &self.document).and_then(|_| self.refresh())
+                        {
+                            self.fatal(event_loop, error);
+                            return;
+                        }
+                        if let Some(renderer) = &mut self.renderer {
+                            let _ = renderer
+                                .window()
+                                .request_inner_size(PhysicalSize::new(980, 740));
+                            renderer.resize();
+                        }
+                    } else if self.frames >= 3 {
+                        self.smoke_complete = true;
+                        println!(
+                            "Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation"
+                        );
+                        event_loop.exit();
+                    } else {
+                        self.redraw();
+                    }
+                }
+                Ok(())
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+                Ok(())
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && !event.repeat =>
+            {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    self.key(key)
+                } else {
+                    Ok(())
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let previous = self.cursor;
+                self.cursor = [position.x as f32, position.y as f32];
+                if self.middle {
+                    self.pause_input().map(|_| {
+                        for axis in 0..2 {
+                            self.view.offset[axis] += self.cursor[axis] - previous[axis];
+                        }
+                        self.redraw();
+                    })
+                } else if self.left {
+                    self.paint()
+                } else {
+                    Ok(())
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.left = state == ElementState::Pressed;
+                if self.left {
+                    self.paint()
+                } else {
+                    self.finish()
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Middle,
+                ..
+            } => self.pause_input().map(|_| {
+                self.middle = state == ElementState::Pressed;
+            }),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let amount = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 100.0,
+                };
+                self.pause_input().map(|_| {
+                    self.view.zoom(self.cursor, (amount * 0.12).exp());
+                    self.redraw();
+                })
+            }
+            WindowEvent::CursorLeft { .. } => self.pause_input(),
+            WindowEvent::Focused(false) => {
+                self.engine.cancel();
+                self.left = false;
+                self.middle = false;
+                self.reset_input();
+                self.status = "Ready".into();
+                self.refresh()
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            if self.smoke {
+                self.fatal(event_loop, error);
+            } else {
+                self.edit_error(error);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        self.poll_script(now);
+        if let Err(error) = self.flush_save() {
+            self.edit_error(error);
+        }
+        if self.smoke && now >= self.watchdog {
+            self.fatal(event_loop, "Vulkan smoke test timed out");
+            return;
+        }
+        if self.timer.is_some_and(|deadline| now >= deadline) {
+            let result = self
+                .tick()
+                .and_then(|changed| if changed { self.refresh() } else { Ok(()) });
+            if let Err(error) = result {
+                if self.smoke {
+                    self.fatal(event_loop, error);
+                    return;
+                }
+                self.edit_error(error);
+            }
+            self.timer = self
+                .engine
+                .active_interval()
+                .map(|_| Instant::now() + Duration::from_millis(16));
+        }
+        let deadline = [
+            self.timer,
+            self.script.as_ref().map(|script| script.deadline),
+            self.smoke.then_some(self.watchdog),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        event_loop.set_control_flow(
+            deadline
+                .map(ControlFlow::WaitUntil)
+                .unwrap_or(ControlFlow::Wait),
+        );
+    }
 }

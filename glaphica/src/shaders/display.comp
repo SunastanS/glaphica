@@ -1,0 +1,49 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(std430, binding=0) readonly buffer Source { vec4 pixels[]; } source;
+layout(std430, binding=1) writeonly buffer Output { uint pixels[]; } output_image;
+layout(push_constant) uniform Params {
+    uvec4 sizes;
+    vec4 view;
+    uvec4 flags;
+} p;
+
+vec4 texel(ivec2 at) {
+    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, ivec2(p.sizes.xy))))
+        return vec4(0);
+    return source.pixels[uint(at.y) * p.sizes.x + uint(at.x)];
+}
+
+vec4 sample_image(vec2 at) {
+    precise vec2 local = at - 0.5;
+    ivec2 base = ivec2(floor(local));
+    precise vec2 f = local - vec2(base);
+    precise vec4 color = texel(base) * ((1.0-f.x) * (1.0-f.y));
+    color += texel(base + ivec2(1, 0)) * (f.x * (1.0-f.y));
+    color += texel(base + ivec2(0, 1)) * ((1.0-f.x) * f.y);
+    color += texel(base + ivec2(1, 1)) * (f.x * f.y);
+    return color;
+}
+
+uint srgb(float value) {
+    value = clamp(value, 0.0, 1.0);
+    precise float encoded = value <= 0.0031308 ? 12.92 * value
+        : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
+    return uint(encoded * 255.0 + 0.5);
+}
+
+void main() {
+    uvec2 at = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(at, p.sizes.zw))) return;
+    precise vec2 point = (vec2(at) + 0.5 - p.view.yz) / p.view.x;
+    uvec3 rgb = uvec3(29, 32, 38);
+    if (all(greaterThanEqual(point, vec2(0))) && all(lessThan(point, vec2(p.sizes.xy)))) {
+        vec4 color = sample_image(point);
+        uvec2 checker = uvec2(point / 16.0);
+        float background = ((checker.x + checker.y) % 2 == 0) ? 0.8 : 0.65;
+        precise vec3 linear = color.rgb + (1.0 - color.a) * background;
+        rgb = uvec3(srgb(linear.r), srgb(linear.g), srgb(linear.b));
+    }
+    if (p.flags.x != 0) rgb = rgb.bgr;
+    output_image.pixels[at.y * p.sizes.z + at.x] = rgb.r | (rgb.g << 8) | (rgb.b << 16) | (255u << 24);
+}

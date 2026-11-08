@@ -1,0 +1,10 @@
+{
+  "workspace": "/tmp/glaphica-live-window-mdfs_kyl",
+  "smoke_exit": 0,
+  "default_file_created_from_template": true,
+  "existing_file_reused": true,
+  "atomic_save_updates": true,
+  "invalid_update_keeps_window_alive": true,
+  "repair_updates": true,
+  "watch_process_stop": "terminated by test after successful observations; not a shutdown test"
+}

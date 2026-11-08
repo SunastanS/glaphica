@@ -1,0 +1,5 @@
+Created /tmp/glaphica-live-window-mdfs_kyl/glaphica.lua
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Watching /tmp/glaphica-live-window-mdfs_kyl/glaphica.lua — save in an external editor to update the GUI
+Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation
+GPU stats: Some(GpuStats { dispatches: 286, dispatch_pixels: 3048872, submissions: 14, waits: 3, upload_bytes: 208, readback_bytes: 0, allocations: 115, reused_allocations: 181, allocated_bytes: 166887840, peak_allocated_bytes: 166887840 })

@@ -1,0 +1,6 @@
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Watching /tmp/glaphica-live-window-mdfs_kyl/glaphica.lua — save in an external editor to update the GUI
+Glaphica: Lua updated
+Glaphica: script update failed; keeping the previous document
+syntax error: [string "/tmp/glaphica-live-window-mdfs_kyl/glaphica.l..."]:1: <eof> expected near 'is'
+Glaphica: Lua updated

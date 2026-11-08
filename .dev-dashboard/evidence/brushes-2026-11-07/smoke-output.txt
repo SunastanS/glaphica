@@ -1,0 +1,2 @@
+Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation
+GPU stats: Some(GpuStats { dispatches: 286, dispatch_pixels: 3048872, submissions: 14, waits: 2, upload_bytes: 208, readback_bytes: 0, allocations: 110, reused_allocations: 186, allocated_bytes: 160334240, peak_allocated_bytes: 160334240 })

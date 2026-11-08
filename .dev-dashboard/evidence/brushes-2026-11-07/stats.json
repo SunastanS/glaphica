@@ -1,0 +1,8 @@
+[
+{"brush":"painting","width":640,"height":400,"seeded":false,"strokes":3,"interactive_readback_bytes":0,"export_readback_bytes":4096000,"dispatches":402,"dispatch_pixels":4337953,"submissions":40,"peak_allocated_bytes":93979040},
+{"brush":"airbrush","width":384,"height":384,"seeded":false,"strokes":3,"interactive_readback_bytes":0,"export_readback_bytes":2359296,"dispatches":327,"dispatch_pixels":2952648,"submissions":47,"peak_allocated_bytes":82837536},
+{"brush":"scatter","width":384,"height":384,"seeded":false,"strokes":3,"interactive_readback_bytes":0,"export_readback_bytes":2359296,"dispatches":575,"dispatch_pixels":2147480,"submissions":46,"peak_allocated_bytes":146538528},
+{"brush":"flat","width":384,"height":384,"seeded":false,"strokes":3,"interactive_readback_bytes":0,"export_readback_bytes":2359296,"dispatches":410,"dispatch_pixels":2463087,"submissions":46,"peak_allocated_bytes":106430496},
+{"brush":"eraser","width":384,"height":384,"seeded":true,"strokes":6,"interactive_readback_bytes":0,"export_readback_bytes":2359296,"dispatches":514,"dispatch_pixels":5642985,"submissions":73,"peak_allocated_bytes":111149088},
+{"brush":"smudge","width":384,"height":384,"seeded":true,"strokes":6,"interactive_readback_bytes":0,"export_readback_bytes":2359296,"dispatches":1456,"dispatch_pixels":9015725,"submissions":88,"peak_allocated_bytes":269221920}
+]
