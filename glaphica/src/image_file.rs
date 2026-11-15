@@ -1,10 +1,10 @@
-use crate::storage::{Raster, validate_dimensions};
 use exr::{
     meta::{BlockDescription, attribute::LevelMode},
     prelude::{
         Encoding, Image, Layer, LayerAttributes, SampleType, SpecificChannels, Vec2, traits::*,
     },
 };
+use glaphica_render::storage::{Raster, validate_dimensions};
 use half::f16;
 use std::{
     fs::{self, File, OpenOptions},

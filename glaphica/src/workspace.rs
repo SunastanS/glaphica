@@ -1,3 +1,4 @@
+use glaphica_lua::Document;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -6,11 +7,11 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use crate::{
-    image_file::{read_exr, write_exr},
-    script::Document,
+use crate::image_file::{read_exr, write_exr};
+use glaphica_render::{
+    gpu::GpuImage,
     storage::{ResourceId, ResourceInfo, ResourceStore, ResourceVersion},
-    stroke::{Engine, Frame},
+    stroke::Engine,
 };
 
 #[derive(Clone)]
@@ -49,7 +50,7 @@ impl Workspace {
         engine: &mut Engine,
         source: &str,
         name: &str,
-    ) -> Result<(Document, Frame), String> {
+    ) -> Result<(Document, GpuImage), String> {
         engine.require_idle()?;
         let mut resources = engine.resources.clone();
         let bindings = RefCell::new(self.bindings.clone());

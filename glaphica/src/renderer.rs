@@ -1,7 +1,7 @@
-use std::{ffi::CStr, io::Cursor, sync::Arc};
+use std::{io::Cursor, sync::Arc};
 
 use ash::{Entry, Instance, khr, vk};
-use glaphica::gpu::{GpuBuffer, GpuContext, GpuImage};
+use glaphica_render::gpu::{GpuBuffer, GpuContext, GpuImage};
 use winit::{
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
     window::Window,
@@ -9,58 +9,18 @@ use winit::{
 
 use crate::Result;
 
-// Separate ownership also cleans up the instance and surface if device creation fails.
+// Retain the shared context until the window surface has been destroyed.
 struct VulkanInstance {
     _entry: Entry,
     instance: Instance,
     surface_api: khr::surface::Instance,
     surface: vk::SurfaceKHR,
     window: Window,
-    shared: Option<Arc<GpuContext>>,
+    shared: Arc<GpuContext>,
 }
 
 impl VulkanInstance {
-    fn new(window: Window) -> Result<Self> {
-        let entry = unsafe { Entry::load()? };
-        let display = window.display_handle()?.as_raw();
-        let mut extensions = ash_window::enumerate_required_extensions(display)?.to_vec();
-        let mut flags = vk::InstanceCreateFlags::empty();
-        if cfg!(target_os = "macos") {
-            extensions.push(khr::portability_enumeration::NAME.as_ptr());
-            extensions.push(khr::get_physical_device_properties2::NAME.as_ptr());
-            flags |= vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR;
-        }
-        let application = vk::ApplicationInfo::default()
-            .application_name(c"Glaphica")
-            .api_version(vk::API_VERSION_1_0);
-        let info = vk::InstanceCreateInfo::default()
-            .application_info(&application)
-            .enabled_extension_names(&extensions)
-            .flags(flags);
-        let instance = unsafe { entry.create_instance(&info, None)? };
-        let surface_api = khr::surface::Instance::new(&entry, &instance);
-        let mut vulkan = Self {
-            _entry: entry,
-            instance,
-            surface_api,
-            surface: vk::SurfaceKHR::null(),
-            window,
-            shared: None,
-        };
-        // SAFETY: The window and display handles remain valid until after surface destruction.
-        vulkan.surface = unsafe {
-            ash_window::create_surface(
-                &vulkan._entry,
-                &vulkan.instance,
-                display,
-                vulkan.window.window_handle()?.as_raw(),
-                None,
-            )?
-        };
-        Ok(vulkan)
-    }
-
-    fn shared(window: Window, context: Arc<GpuContext>) -> Result<Self> {
+    fn new(window: Window, context: Arc<GpuContext>) -> Result<Self> {
         let entry = unsafe { Entry::load()? };
         let instance = context.instance.clone();
         let surface_api = khr::surface::Instance::new(&entry, &instance);
@@ -70,7 +30,7 @@ impl VulkanInstance {
             surface_api,
             surface: vk::SurfaceKHR::null(),
             window,
-            shared: Some(context.clone()),
+            shared: context.clone(),
         };
         unsafe {
             vulkan.surface = ash_window::create_surface(
@@ -103,61 +63,12 @@ impl VulkanInstance {
         }
         Ok(vulkan)
     }
-
-    fn select_device(&self) -> Result<(vk::PhysicalDevice, u32)> {
-        unsafe {
-            for physical in self.instance.enumerate_physical_devices()? {
-                let extensions = self
-                    .instance
-                    .enumerate_device_extension_properties(physical)?;
-                if !extensions.iter().any(|extension| {
-                    CStr::from_ptr(extension.extension_name.as_ptr()) == khr::swapchain::NAME
-                }) {
-                    continue;
-                }
-                let capabilities = self
-                    .surface_api
-                    .get_physical_device_surface_capabilities(physical, self.surface)?;
-                let formats = self
-                    .surface_api
-                    .get_physical_device_surface_formats(physical, self.surface)?;
-                if !capabilities
-                    .supported_usage_flags
-                    .contains(vk::ImageUsageFlags::TRANSFER_DST)
-                    || surface_format(&formats).is_none()
-                {
-                    continue;
-                }
-                for (index, family) in self
-                    .instance
-                    .get_physical_device_queue_family_properties(physical)
-                    .iter()
-                    .enumerate()
-                {
-                    if family.queue_count > 0
-                        && family.queue_flags.contains(vk::QueueFlags::GRAPHICS)
-                        && self.surface_api.get_physical_device_surface_support(
-                            physical,
-                            index as u32,
-                            self.surface,
-                        )?
-                    {
-                        return Ok((physical, index as u32));
-                    }
-                }
-            }
-        }
-        Err("No Vulkan device can present an 8-bit RGBA/BGRA image to this window".into())
-    }
 }
 
 impl Drop for VulkanInstance {
     fn drop(&mut self) {
         unsafe {
             self.surface_api.destroy_surface(self.surface, None);
-            if self.shared.is_none() {
-                self.instance.destroy_instance(None);
-            }
         }
     }
 }
@@ -191,30 +102,11 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(window: Window) -> Result<Self> {
-        let vulkan = VulkanInstance::new(window)?;
-        let (physical, family) = vulkan.select_device()?;
-        let priorities = [1.0];
-        let queues = [vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(family)
-            .queue_priorities(&priorities)];
-        let mut extensions = vec![khr::swapchain::NAME.as_ptr()];
-        if cfg!(target_os = "macos") {
-            extensions.push(khr::portability_subset::NAME.as_ptr());
-        }
-        let info = vk::DeviceCreateInfo::default()
-            .queue_create_infos(&queues)
-            .enabled_extension_names(&extensions);
-        let device = unsafe { vulkan.instance.create_device(physical, &info, None)? };
-        let queue = unsafe { device.get_device_queue(family, 0) };
-        Self::initialize(vulkan, device, physical, family, queue)
-    }
-
-    pub fn new_gpu(window: Window, context: Arc<GpuContext>) -> Result<Self> {
+    pub fn new(window: Window, context: Arc<GpuContext>) -> Result<Self> {
         if !context.supports_swapchain {
             return Err("The compute device does not support Vulkan swapchains".into());
         }
-        let vulkan = VulkanInstance::shared(window, context.clone())?;
+        let vulkan = VulkanInstance::new(window, context.clone())?;
         let mut renderer = Self::initialize(
             vulkan,
             context.device.clone(),
@@ -300,29 +192,9 @@ impl Renderer {
         self.window().request_redraw();
     }
 
-    pub fn draw(&mut self, pixels: impl FnOnce(u32, u32, bool) -> Vec<u8>) -> Result<bool> {
-        if self.vulkan.shared.is_some() {
-            return Err("CPU presentation requires Renderer::new".into());
-        }
-        if !self.prepare_frame()? {
-            return Ok(false);
-        }
-        let pixels = pixels(self.extent.width, self.extent.height, self.bgra);
-        if pixels.len() != self.extent.width as usize * self.extent.height as usize * 4 {
-            return Err("Invalid presentation buffer size".into());
-        }
-        self.upload(&pixels)?;
-        self.present(None)
-    }
-
-    pub fn draw_gpu(&mut self, image: &GpuImage, scale: f32, offset: [f32; 2]) -> Result<bool> {
-        let context = self
-            .vulkan
-            .shared
-            .as_ref()
-            .ok_or("GPU presentation requires Renderer::new_gpu")?;
+    pub fn draw(&mut self, image: &GpuImage, scale: f32, offset: [f32; 2]) -> Result<bool> {
         let source = image.buffer();
-        if !source.belongs_to(context) {
+        if !source.belongs_to(&self.vulkan.shared) {
             return Err("GPU presentation image belongs to another device".into());
         }
         if !scale.is_finite() || scale <= 0.0 || offset.iter().any(|v| !v.is_finite()) {
@@ -332,7 +204,7 @@ impl Renderer {
         if !self.prepare_frame()? {
             return Ok(false);
         }
-        self.allocate_pixels(true)?;
+        self.allocate_pixels()?;
         let buffers = [
             vk::DescriptorBufferInfo::default()
                 .buffer(source.buffer)
@@ -369,7 +241,7 @@ impl Renderer {
         ];
         // Evaluation and presentation share one queue; the frame fence retains the source.
         self.source = Some(source.clone());
-        self.present(Some(params))
+        self.present(params)
     }
 
     fn prepare_frame(&mut self) -> Result<bool> {
@@ -385,7 +257,7 @@ impl Renderer {
         Ok(true)
     }
 
-    fn present(&mut self, params: Option<[u32; 12]>) -> Result<bool> {
+    fn present(&mut self, params: [u32; 12]) -> Result<bool> {
         let mut presented = false;
         // One frame is submitted at a time; presentation semaphores belong to swapchain images.
         unsafe {
@@ -409,7 +281,7 @@ impl Renderer {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
-            if let Some(params) = params {
+            {
                 // Include earlier submissions: graph output may come from either upload or compute.
                 let barrier = vk::MemoryBarrier::default()
                     .src_access_mask(
@@ -637,24 +509,7 @@ impl Renderer {
         Ok(true)
     }
 
-    fn upload(&mut self, pixels: &[u8]) -> Result<()> {
-        // SAFETY: The previous upload buffer is no longer in use. The new buffer owns a
-        // host-visible, coherent allocation, so writes need no explicit flush before submission.
-        unsafe {
-            self.allocate_pixels(false)?;
-            let mapped = self.device.map_memory(
-                self.upload_memory,
-                0,
-                pixels.len() as u64,
-                vk::MemoryMapFlags::empty(),
-            )?;
-            std::ptr::copy_nonoverlapping(pixels.as_ptr(), mapped.cast(), pixels.len());
-            self.device.unmap_memory(self.upload_memory);
-        }
-        Ok(())
-    }
-
-    fn allocate_pixels(&mut self, gpu: bool) -> Result<()> {
+    fn allocate_pixels(&mut self) -> Result<()> {
         if self.upload_buffer != vk::Buffer::null() {
             return Ok(());
         }
@@ -663,7 +518,7 @@ impl Renderer {
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or("Presentation size overflows")?;
         unsafe {
-            if gpu {
+            {
                 if size > u64::from(self.limits.max_storage_buffer_range)
                     || self.extent.width.div_ceil(8) > self.limits.max_compute_work_group_count[0]
                     || self.extent.height.div_ceil(8) > self.limits.max_compute_work_group_count[1]
@@ -671,16 +526,12 @@ impl Renderer {
                     return Err("Window exceeds GPU presentation limits".into());
                 }
             }
-            let usage = vk::BufferUsageFlags::TRANSFER_SRC
-                | if gpu {
-                    vk::BufferUsageFlags::STORAGE_BUFFER
-                } else {
-                    vk::BufferUsageFlags::empty()
-                };
             self.upload_buffer = self.device.create_buffer(
                 &vk::BufferCreateInfo::default()
                     .size(size)
-                    .usage(usage)
+                    .usage(
+                        vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::STORAGE_BUFFER,
+                    )
                     .sharing_mode(vk::SharingMode::EXCLUSIVE),
                 None,
             )?;
@@ -691,17 +542,12 @@ impl Renderer {
                 .vulkan
                 .instance
                 .get_physical_device_memory_properties(self.physical);
-            let flags = if gpu {
-                vk::MemoryPropertyFlags::DEVICE_LOCAL
-            } else {
-                vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT
-            };
             let memory_type = (0..properties.memory_type_count)
                 .find(|&index| {
                     requirements.memory_type_bits & (1 << index) != 0
                         && properties.memory_types[index as usize]
                             .property_flags
-                            .contains(flags)
+                            .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
                 })
                 .ok_or("No compatible presentation buffer memory")?;
             self.upload_memory = self.device.allocate_memory(
@@ -818,9 +664,6 @@ impl Drop for Renderer {
                 .destroy_descriptor_pool(self.descriptor_pool, None);
             self.device
                 .destroy_descriptor_set_layout(self.descriptor_layout, None);
-            if self.vulkan.shared.is_none() {
-                self.device.destroy_device(None);
-            }
         }
     }
 }

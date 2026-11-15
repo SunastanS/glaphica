@@ -1,6 +1,6 @@
 use std::{io::Write, path::Path};
 
-use glaphica::{geometry::Point, storage::Raster};
+use glaphica_render::{geometry::Point, storage::Raster};
 
 pub struct View {
     pub scale: f32,
@@ -46,33 +46,6 @@ fn srgb(value: f32) -> u8 {
         1.055 * value.powf(1.0 / 2.4) - 0.055
     };
     (value * 255.0 + 0.5) as u8
-}
-
-pub fn pixels(image: &Raster, view: &View, width: u32, height: u32, bgra: bool) -> Vec<u8> {
-    let mut pixels = vec![0; width as usize * height as usize * 4];
-    for y in 0..height {
-        for x in 0..width {
-            let p = view.document_point([x as f32 + 0.5, y as f32 + 0.5]);
-            let mut rgb = [29, 32, 38];
-            if p[0] >= 0.0 && p[1] >= 0.0 && p[0] < image.width as f32 && p[1] < image.height as f32
-            {
-                let c = image.sample(p[0], p[1]);
-                let background = if ((p[0] / 16.0) as u32 + (p[1] / 16.0) as u32).is_multiple_of(2)
-                {
-                    0.8
-                } else {
-                    0.65
-                };
-                rgb = [0, 1, 2].map(|i| srgb(c[i] + (1.0 - c[3]) * background));
-            }
-            if bgra {
-                rgb.swap(0, 2);
-            }
-            let index = (y as usize * width as usize + x as usize) * 4;
-            pixels[index..index + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
-        }
-    }
-    pixels
 }
 
 pub fn export(image: &Raster, path: &Path) -> std::io::Result<()> {

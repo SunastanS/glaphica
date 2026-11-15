@@ -1,0 +1,94 @@
+   Compiling glaphica-render v0.1.0 (/home/sunastans/Code/glaphica/glaphica-render)
+   Compiling glaphica-lua v0.1.0 (/home/sunastans/Code/glaphica/glaphica-lua)
+   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)
+    Finished `release` profile [optimized] target(s) in 3.37s
+     Running unittests src/lib.rs (target/release/deps/glaphica-d2a3b9a0ae338121)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/glaphica-617f69483bd4e606)
+
+running 4 tests
+test live_reload_tests::edits_during_a_stroke_wait_and_only_the_latest_version_survives_commit_or_cancel ... ok
+test live_reload_tests::gpu_saved_scripts_preserve_paint_and_history_without_readback ... ok
+test live_reload_tests::listing_resources_during_painting_preserves_the_stroke_and_prints_reusable_lua ... ok
+test live_reload_tests::queued_workspace_save_waits_for_commit_or_cancel_and_does_not_rewrite_lua ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/brush_contracts.rs (target/release/deps/brush_contracts-bf5e06ab23ee1339)
+
+running 3 tests
+test resident_affine_masked_eraser_preserves_premultiplication_and_stroke_opacity ... ok
+test resident_smudge_transports_premultiplied_rgba_and_resets_at_path_breaks ... ok
+test resident_source_and_mask_reads_precede_writes_and_mask_only_target_feedback_is_live ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests/gpu_resident.rs (target/release/deps/gpu_resident-789931ffa555bc9b)
+
+running 2 tests
+test frame_snapshots_survive_slot_reuse_cancellation_errors_and_history ... ok
+test interactive_updates_keep_pixels_resident_and_batch_small_brush_work ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/mapping.rs (target/release/deps/mapping-cefdb7ac68cd0510)
+
+running 4 tests
+test collapsed_face_breaks_paths_while_continuous_shared_edges_preserve_them ... ok
+test crossing_an_unobserved_overlap_never_joins_distant_resource_points ... ok
+test nested_mirrors_use_total_document_handedness ... ok
+test prepared_point_mapping_preserves_occlusion_parity_and_translated_boundaries ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/resource_catalog.rs (target/release/deps/resource_catalog-c3b6eb0580db878c)
+
+running 2 tests
+test failed_candidate_does_not_publish_discovered_or_new_resources ... ok
+test gpu_discovery_is_metadata_only_and_handles_keep_pixels_resident ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests/workspace.rs (target/release/deps/workspace-7175e10198b4b7bf)
+
+running 3 tests
+test gpu_reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable ... ok
+test gpu_reopens_raw_half_channels_without_downloading_or_baking_display_instances ... ok
+test only_explicit_dirty_saves_download_raw_resources ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+
+     Running unittests src/lib.rs (target/release/deps/glaphica_lua-0045cd833b505248)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/deps/glaphica_render-55fc9f26173a7d87)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_lua
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,54 +1,42 @@
--- Set mode to "paint" and draw colored marks first. Set it back to "smudge"
--- and save the file, then drag from a colored mark into the blank canvas.
-local config = {mode = "smudge", radius = 20, hardness = 0.3, amount = 0.6, opacity = 0.8}
-local tip = round_tip(128, config.hardness)
+local tip = round_tip(128, 0.3)
 local canvas = resource("images/brush-study.exr", 384, 384)
-
-local function brush(ctx, settings)
-    local weight = ctx.temporary()
-    local radius = settings.radius * ctx.radius_scale
-    local deposit = ctx.stamp{target = weight, image = tip, radius = radius}
-    if settings.mode == "paint" then
-        return {
-            draft = over(ctx.original, pigment(weight, ctx.color or {0.06, 0.25, 0.7, 1}, 1)),
-            program = {
-                spacing = radius * 0.2,
-                on_dab = function(input)
-                    deposit{amount = input.amount * settings.amount}
-                end,
-            },
-        }
-    end
-
-    local color = ctx.temporary()
-    local carry = ctx.stamp{
-        target = color, image = ctx.target, mask = tip,
-        radius = radius, canvas_sampling = true,
-    }
-    local previous
-    return {
-        draft = mix(ctx.original, normalize(color, weight), pigment(weight, {1, 1, 1, 1}, settings.opacity)),
-        program = {
-            spacing = radius * 0.2,
-            on_dab = function(input)
-                local position = input.position
-                if input.start then previous = nil end
-                if previous then
-                    local amount = input.amount * settings.amount
-                    carry{
-                        amount = amount,
-                        sample_offset = {previous[1] - position[1], previous[2] - position[2]},
-                    }
-                    deposit{amount = amount}
-                end
-                previous = position
-            end,
-        },
-    }
+local normal_ctx = render_ctx {mode=normal, opacity=1}
+local function on_dab(input)
+    local state, previous = input.state, input.state.previous
+    state.previous = input.pos
+    if input.start or not previous then return {} end
+    return {draw_stamp {
+        pos=input.pos, image=state.source, mask=tip, scale=state.radius,
+        canvas_sampling=true,
+        sample_offset={previous[1]-input.pos[1],previous[2]-input.pos[2]},
+        render_ctx=render_ctx {mode=add, opacity=input.amount*0.6},
+    }, draw_stamp {
+        pos={input.pos[1]+state.width,input.pos[2]}, image=tip, scale=state.radius,
+        render_ctx=render_ctx {mode=add, opacity=input.amount*0.6},
+    }}
 end
-
-return {
-    image = over(solid(384, 384, {0.94, 0.94, 0.94, 1}), canvas),
-    edit = {resource = canvas, path = {2}},
-    on_stroke = function(ctx) return brush(ctx, config) end,
-}
+local function render_stroke(ctx)
+    local w,h = ctx.target_size[1],ctx.target_size[2]
+    -- Keep color and weight in one target; a gap prevents cross-region stamp writes.
+    local radius = 20 * ctx.radius_scale
+    local offset = w + math.ceil(2*radius)
+    local span = offset + w
+    local carried = ctx:resource {size={span,h}, initial="clear"}
+    local function view(offset)
+        return mesh(carried,quad(span,h,{{offset,0},{offset+span,0},{offset+span,h},{offset,h}}),w,h)
+    end
+    local color, weight = view(0), view(-offset)
+    ctx.set_target(carried)
+    ctx.set_tool(on_dab)
+    ctx.state.source = ctx.input
+    ctx.state.width = offset
+    ctx.state.radius = radius
+    ctx.spacing = ctx.state.radius * 0.2
+    return mix(ctx.original, normalize(color,weight), pigment(weight,{1,1,1,1},0.8))
+end
+local function render_doc(ctx)
+    ctx.set_target(canvas)
+    ctx.set_tool(render_stroke)
+    return series_render {{solid(384,384,{0.94,0.94,0.94,1}),normal_ctx},{canvas,normal_ctx}}
+end
+return render_doc

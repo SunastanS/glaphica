@@ -5,9 +5,9 @@
     "name": "Glaphica · 开发仪表盘",
     "goal": "面向懂一些脚本语言的画师：以 Lua 插件提供高自由度的绘画体验，保持极简内核。",
     "mode": "live",
-    "updated_at": "2026-11-08T18:27:48+08:00",
+    "updated_at": "2026-11-15T16:06:36+08:00",
     "freshness_hours": 72,
-    "source_ref": "a328871 + worktree:b3106320fa89"
+    "source_ref": "f70dae1 + Lua doc/stroke/dab migration, three crates, Vulkan-only executor"
   },
   "baseline": {
     "version": 1,
@@ -22,14 +22,14 @@
     ]
   },
   "focus": {
-    "summary": "完成公共逻辑专项审查：图结构、dab 调度、交互收尾、笔刷组合、输出变换与 Vulkan 基础设施存在集中抽取机会。",
+    "summary": "Lua 三层接口与 crate 拆分已落地；按用户要求删除 CPU 执行器、双后端对照及本轮新增测试。",
     "item_ids": [
-      "minimal-kernel",
       "lua-tools-ui",
-      "image-composition"
+      "image-composition",
+      "minimal-kernel"
     ],
-    "next_action": "优先统一图结构规则、Engine 更新结果与交互动作；随后收敛 dab 执行和 Lua 笔刷复用。像素表达式属于后续设计提案。",
-    "observed_at": "2026-11-08T18:27:48+08:00"
+    "next_action": "Review 当前接口与单一 Vulkan 执行路径；GPU IR、资源依赖图和资源表 GUI 待继续整理。测试体系由用户后续单独构造。",
+    "observed_at": "2026-11-15T16:06:36+08:00"
   },
   "streams": [
     {
@@ -41,10 +41,10 @@
           "title": "Lua 声明图与运行逻辑",
           "acceptance": "Lua 声明资源和图像图，分支、循环与闭包能改变逐次 stamp；Rust 不解释 Lua 控制流。",
           "weight": 1,
-          "status": "done",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "根据实际脚本编辑反馈完善示例。",
-          "note": "六例使用 Lua 分支、循环和笔内闭包；Rust 不按笔刷类型分派。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "doc/stroke 构图、dab 返回操作列表；八个示例已迁移。撤回本轮新增契约测试，渲染语义独立验证待后续测试系统。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -59,6 +59,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -88,8 +95,8 @@
           "weight": 1,
           "status": "verify",
           "owner": "Codex",
-          "next_action": "按 L 查看资源，复制 resource(path) 到 Lua 并保存试画；反馈资源发现与修改流程。",
-          "note": "已实现 resources()、无需重复尺寸的 resource(path) 和终端可复制引用。启动、成功重载、保存自动输出，L 随时刷新；当前会话未保存及未引用的资源可见。CPU/GPU 与真实窗口验证通过，画师实际编写体验仍待反馈。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "八个示例和接口文档已迁移；Vulkan 上现存热重载、资源目录检查通过，实际画师编写体验待反馈。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -125,6 +132,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:51:03+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         }
@@ -139,10 +153,10 @@
           "title": "固定 stamp 与颜料显示分层",
           "acceptance": "stamp 反复采样固定图像并累加 amount；opacity 在 Lua 的 Pigment 渲染图中设置。",
           "weight": 1,
-          "status": "done",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "试画确认不同笔刷的量响应与 opacity 参数是否清晰。",
-          "note": "stamp 仍只按 amount 累加；opacity 在 Lua 的覆盖率图中配置，提交不保留临时颜料。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "临时 resource 与 set_target 分离；stamp 支持 normal/add 及 opacity，Pigment 是可选图算子。CPU 复制实现已删除。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -157,6 +171,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -165,10 +186,10 @@
           "title": "逐次笔刷逻辑与反馈",
           "acceptance": "Lua 可调整 amount、位置、半径并维护笔内状态；路径分包与计时一致，同 dab 先读后写。",
           "weight": 1,
-          "status": "done",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "根据试画反馈调整 Lua 状态与参数策略。",
-          "note": "散点使用 Lua 循环和随机状态；扁头方向及拖色前一落点由 Lua 维护，input.start 提供断段上下文；源图与 mask 同 dab 先读后写已验证。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "所有 dab 走同一操作列表执行路径；Lua 负责动态参数和状态，Vulkan 处理先读后写。新增契约测试已撤回。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -183,6 +204,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -193,8 +221,8 @@
           "weight": 1,
           "status": "verify",
           "owner": "Codex",
-          "next_action": "复制一个示例为自己的 Lua 文件，通过 --script 打开，保存修改自动更新；试画笔感与参数响应。",
-          "note": "首批六种已由用户确认并实现。真实脚本的 GPU 笔触已导出，擦除与拖色使用同脚本 paint 模式铺底后重载；技术行为验证通过，笔感及画师修改复用体验待确认。",
+          "next_action": "实际试画并反馈脚本表达与笔感。",
+          "note": "八个 Lua 示例已迁移；flat/scatter/eraser/smudge 共享资源文件，拖色在单个临时资源中组织颜色与权重。待实际试画。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -223,6 +251,13 @@
               "kind": "artifact",
               "result": "observed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         }
@@ -237,10 +272,10 @@
           "title": "MeshMap 编辑映射",
           "acceptance": "预计算逆映射保留遮挡与镜像语义；路径跨空洞或不连续处断开；stamp 尺寸保持目标 Image 单位。",
           "weight": 1,
-          "status": "done",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "未来工具复用已解析映射上下文。",
-          "note": "",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "目标映射按显示实例序号选择；现存几何检查通过，新的宿主选择与绘画整链独立验证待后续测试系统。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -255,6 +290,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -263,10 +305,10 @@
           "title": "图像图与资源语义",
           "acceptance": "共享资源在各显示实例一致更新；合成组与嵌套 Mesh 的中间采样语义正确，资源无需统一 tile 化。",
           "weight": 1,
-          "status": "done",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "从后续具体绘画行为识别图像运算缺口。",
-          "note": "新增通用 mix 与 normalize；GPU 资源连续存储，CPU 参考版本可用稀疏 tile。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "series_render 与逆序接口已实现；图像图和 stamp 保留独立入口，只保留 Vulkan 执行实现。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -281,6 +323,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T01:08:48+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -337,8 +386,8 @@
           "weight": 1,
           "status": "done",
           "owner": "Codex",
-          "next_action": "将已验证的宿主输入与呈现能力接到 Lua 工具接口。",
-          "note": "已接入工作区打开、脚本监控、Ctrl+S 保存和未保存图像标题提示；笔画中保存请求延后执行。真实窗口呈现、绘画与 swapchain 重建通过，关闭不自动保存。 L 打印当前已提交资源清单，绘画中查看不取消或提交笔画；本轮真实窗口流程仍通过。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "单一 Vulkan 窗口 smoke 完成初始呈现、绘画更新和 swapchain 重建；真实输入事件 E2E 未覆盖。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -381,6 +430,13 @@
               "kind": "review",
               "result": "observed",
               "observed_at": "2026-11-08T18:20:11+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -389,10 +445,10 @@
           "title": "Lua 工具与界面扩展",
           "acceptance": "工具状态、输入处理和界面组成可由 Lua 插件扩展，Rust 提供必要宿主原语。",
           "weight": 1,
-          "status": "todo",
+          "status": "doing",
           "owner": "Codex",
-          "next_action": "资源事实已向 Lua 暴露；工具输入、运行状态及界面组成的宿主契约尚待下一步设计。",
-          "note": "本轮提供资源查询原语与终端入口，Lua 可筛选清单、复用引用并构图；尚未实现 Lua 交互工具回调、GUI 组件或 REPL，因此完整工具/UI 扩展仍未开始。",
+          "next_action": "继续设计资源表 GUI。",
+          "note": "doc/stroke 均支持 target/tool；doc 可设 GUI_SELECT，Rust 提供解析入口。资源表 GUI 尚未实现。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -414,6 +470,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:51:03+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -554,8 +617,8 @@
           "weight": 1,
           "status": "done",
           "owner": "Codex",
-          "next_action": "后续功能继续保持 GPU 驻留边界。",
-          "note": "工作区保存下载改变的原 Resource，显示导出下载显示结果；编解码之外的交互不读回。重开工作区后的绘画/窗口 smoke 为 0 B，干净保存不下载；原值往返及历史场景通过 GPU 集成验证。 新增资源目录仅查询元数据，不新增上传或读回；实际窗口查询、绘画与 resize 的读回为 0 B。",
+          "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
+          "note": "单一 Vulkan 窗口流程读回 0 B；现存驻留和旧帧检查通过。CPU 对照不作为验收证据。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -591,6 +654,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:51:03+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -627,8 +697,8 @@
           "weight": 1,
           "status": "verify",
           "owner": "Codex",
-          "next_action": "通过画师试画继续判断原语是否足够，不提前增加插件包装。",
-          "note": "六种笔刷共用 stamp、通用图像节点及资源接口；新增源与 mask 上下文在调用方解析，运行时不理解 Lua 控制流。完整产品的宿主边界尚未形成。 工作区负责路径和已保存版本，Lua 声明图并提供笔刷策略；加载边界解析路径及文件格式，内部复用已绑定资源上下文。 Lua 和终端复用同一资源目录，资源查找与创建在加载边界区分；Lua 负责筛选和构图，查询结果不持有像素版本。",
+          "next_action": "继续整理 GPU IR 与资源依赖组件。",
+          "note": "拆分 glaphica、glaphica-lua、glaphica-render；移除旧 Lua 模板接口、CPU 执行器和双后端分派。GPU IR 与独立 resource rely graph 尚未实现。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -657,6 +727,27 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:51:03+08:00"
+            },
+            {
+              "label": "旧不可变 GPU IR 草案与模型（已被 2026-11-08 分层修订替代）",
+              "ref": "evidence/gpu-ir-model-2026-11-08.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-08T18:41:17+08:00"
+            },
+            {
+              "label": "抽象层概念清单与可变资源操作 IR 修订：仅设计审查",
+              "ref": "../docs/abstraction-layers.md · ../docs/gpu-ir.md",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-08T19:01:04+08:00"
+            },
+            {
+              "label": "Lua 迁移与 CPU 执行器删除记录；现存 Vulkan 检查和窗口观察",
+              "ref": "evidence/vulkan-only-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T16:06:36+08:00"
             }
           ]
         },
@@ -1072,6 +1163,95 @@
         "minimal-kernel",
         "lua-tools-ui",
         "image-composition"
+      ]
+    },
+    {
+      "id": "change-gpu-ir-design-2026-11-08",
+      "at": "2026-11-08T18:41:17+08:00",
+      "kind": "decision",
+      "summary": "用户要求先 commit 并按组件拆分 crate；已提交 f70dae1，完成首个组件 GPU IR 的具体协议、全调用链需求映射、crate 依赖和语义模型检查；未迁移执行器或改变验收基线。",
+      "item_ids": [
+        "minimal-kernel",
+        "gpu-resident",
+        "dirty-scheduling"
+      ]
+    },
+    {
+      "id": "change-ir-layer-boundary-2026-11-08",
+      "at": "2026-11-08T19:01:04+08:00",
+      "kind": "decision",
+      "summary": "用户明确 IR 不拥有快照、当前状态、笔触或 dab 概念，要求带 region 的复制与独立概念文档。已区分 render graph 与 resource rely graph，替换旧不可变 IR 草案并修订可变资源失败语义；未更改实现或验收基线。",
+      "item_ids": [
+        "minimal-kernel",
+        "gpu-resident",
+        "dirty-scheduling"
+      ]
+    },
+    {
+      "id": "change-user-design-principles-2026-11-15",
+      "at": "2026-11-15T14:51:56+08:00",
+      "kind": "decision",
+      "summary": "按用户要求建立设计决定与倾向文档，在 AGENTS.md 加入查阅入口，并修正分层文档中由 Lua 选择最终目标的旧描述；已确认决定与待设计 API 分开记录。",
+      "item_ids": [
+        "minimal-kernel",
+        "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-dab-overwrite-2026-11-15",
+      "at": "2026-11-15T15:01:03+08:00",
+      "kind": "decision",
+      "summary": "用户新增与 doc/stroke 不同类型的 dab overwrite，返回 draw_stamp 列表；共享 mode/opacity 等 render context，保留独立操作以降低优化层负担。已同步设计文档，未修改实现或验收基线。",
+      "item_ids": [
+        "minimal-kernel",
+        "lua-tools-ui",
+        "dab-logic"
+      ]
+    },
+    {
+      "id": "change-scope-tool-target-2026-11-15",
+      "at": "2026-11-15T15:08:20+08:00",
+      "kind": "decision",
+      "summary": "用户增加 doc/stroke tool、target 语义，doc.tool 为 stroke function 或显式 GUI_SELECT，stroke.tool 为 on_dab；GUI 对应 resource 表而非画布选择。已记录确认内容和待定 GUI 关联。",
+      "item_ids": [
+        "lua-tools-ui",
+        "minimal-kernel"
+      ]
+    },
+    {
+      "id": "change-doc-target-series-2026-11-15",
+      "at": "2026-11-15T15:16:14+08:00",
+      "kind": "decision",
+      "summary": "用户修正 DocContext 可 set_target(Resource 或 GUI_SELECT)，新增 series_render 和逆序版本，Image 接受 ImageGraph 或 Resource。已替换旧只读目标描述并记录列表顺序与待定边界语义。",
+      "item_ids": [
+        "lua-tools-ui",
+        "image-composition",
+        "minimal-kernel"
+      ]
+    },
+    {
+      "id": "change-lua-migration-2026-11-15",
+      "at": "2026-11-15T16:06:36+08:00",
+      "kind": "progress",
+      "summary": "实现 doc/stroke/dab、作用域 target/tool、GUI_SELECT 与 series_render；迁移示例并拆分三个 crate。GUI、IR 和独立资源依赖图尚未实现。",
+      "item_ids": [
+        "lua-graphs",
+        "lua-tools-ui",
+        "minimal-kernel"
+      ]
+    },
+    {
+      "id": "change-remove-cpu-2026-11-15",
+      "at": "2026-11-15T16:06:36+08:00",
+      "kind": "decision",
+      "summary": "用户要求删除所有 CPU 执行器并将测试系统留待独立设计。已删除 CPU 图像/笔触/窗口呈现、后端切换、相关对照及本轮新增测试。剩余 Vulkan 检查和窗口 smoke 通过；旧双后端证据仅作历史记录，相关渲染项回到待验证。",
+      "item_ids": [
+        "minimal-kernel",
+        "image-composition",
+        "dab-logic",
+        "gpu-resident",
+        "stamp-pigment",
+        "point-mapping"
       ]
     }
   ],

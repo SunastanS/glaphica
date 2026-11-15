@@ -1,33 +1,24 @@
--- Set mode to "paint" and draw colored marks first. Set it back to "erase"
--- and save the file: the same named resource keeps those pixels across reloads.
-local config = {mode = "erase", radius = 18, hardness = 0.4, amount = 0.7, opacity = 0.8}
-local tip = round_tip(128, config.hardness)
+local tip = round_tip(128, 0.4)
 local canvas = resource("images/brush-study.exr", 384, 384)
-
-local function brush(ctx, settings)
-    local paint = ctx.temporary()
-    local radius = settings.radius * ctx.radius_scale
-    local draw = ctx.stamp{target = paint, image = tip, radius = radius}
-    local draft
-    if settings.mode == "paint" then
-        draft = over(ctx.original, pigment(paint, ctx.color or {0.7, 0.08, 0.15, 1}, 1))
-    else
-        local coverage = pigment(paint, {1, 1, 1, 1}, settings.opacity)
-        draft = mix(ctx.original, solid(384, 384, {0, 0, 0, 0}), coverage)
-    end
-    return {
-        draft = draft,
-        program = {
-            spacing = radius * 0.2,
-            on_dab = function(input)
-                draw{amount = input.amount * settings.amount}
-            end,
-        },
-    }
+local normal_ctx = render_ctx {mode=normal, opacity=1}
+local function on_dab(input)
+    return {draw_stamp {
+        pos=input.pos, image=tip, scale=input.state.radius,
+        render_ctx=render_ctx {mode=add, opacity=input.amount*0.7},
+    }}
 end
-
-return {
-    image = over(solid(384, 384, {0.94, 0.94, 0.94, 1}), canvas),
-    edit = {resource = canvas, path = {2}},
-    on_stroke = function(ctx) return brush(ctx, config) end,
-}
+local function render_stroke(ctx)
+    local coverage = ctx:resource {size=ctx.target_size, initial="clear"}
+    ctx.set_target(coverage)
+    ctx.set_tool(on_dab)
+    ctx.state.radius = 18 * ctx.radius_scale
+    ctx.spacing = ctx.state.radius * 0.2
+    return mix(ctx.original, solid(ctx.target_size[1],ctx.target_size[2],{0,0,0,0}),
+        pigment(coverage,{1,1,1,1},0.8))
+end
+local function render_doc(ctx)
+    ctx.set_target(canvas)
+    ctx.set_tool(render_stroke)
+    return series_render {{solid(384,384,{0.94,0.94,0.94,1}),normal_ctx},{canvas,normal_ctx}}
+end
+return render_doc

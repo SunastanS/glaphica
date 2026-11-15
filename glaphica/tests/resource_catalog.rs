@@ -1,3 +1,5 @@
+use glaphica::workspace::Workspace;
+use glaphica_lua::Document;
 use std::{
     fs,
     path::PathBuf,
@@ -7,11 +9,9 @@ use std::{
     },
 };
 
-use glaphica::{
-    script::Document,
+use glaphica_render::{
     storage::Raster,
     stroke::{BrushInput, Engine},
-    workspace::Workspace,
 };
 
 const SAVED: &str = "images/nested/颜料\"留白.exr";
@@ -47,18 +47,21 @@ impl Drop for Directory {
 fn source(declarations: &str) -> String {
     format!(
         r#"{declarations}
-return {{
-    image=canvas,
-    edit={{resource=canvas}},
-    on_stroke=function(ctx)
-        local paint=ctx.temporary()
-        local draw=ctx.stamp{{target=paint,image=solid(1,1,{{1,0,0,1}}),radius=0.5}}
-        return {{
-            draft=over(ctx.original,paint),
-            program={{spacing=1,on_dab=function(input) draw{{amount=input.amount}} end}},
-        }}
-    end,
-}}
+local rc = render_ctx {{mode=normal,opacity=1}}
+local function stroke(ctx)
+    local paint = ctx:resource {{size=ctx.target_size,initial="clear"}}
+    ctx.set_target(paint)
+    ctx.set_tool(function(input)
+        return {{draw_stamp {{pos=input.pos,image=solid(1,1,{{1,0,0,1}}),scale=0.5,render_ctx=rc}}}}
+    end)
+    ctx.spacing=1
+    return series_render {{{{ctx.original,rc}},{{paint,rc}}}}
+end
+return function(ctx)
+    ctx.set_target(canvas)
+    ctx.set_tool(stroke)
+    return canvas
+end
 "#
     )
 }
@@ -73,7 +76,7 @@ fn load(workspace: &mut Workspace, engine: &mut Engine, declarations: &str) -> D
 fn fixture() -> (Directory, Raster) {
     let directory = Directory::new();
     let mut workspace = directory.workspace();
-    let mut engine = Engine::default();
+    let mut engine = Engine::new().unwrap();
     let document = load(
         &mut workspace,
         &mut engine,
@@ -93,7 +96,7 @@ fn fixture() -> (Directory, Raster) {
     };
     engine
         .resources
-        .publish(document.target, Arc::new(pixels.to_version()))
+        .publish(document.target.unwrap(), Arc::new(pixels.to_version()))
         .unwrap();
     workspace.save(&engine).unwrap();
     fs::write(directory.0.join(BROKEN), b"not an EXR").unwrap();
@@ -101,13 +104,10 @@ fn fixture() -> (Directory, Raster) {
     (directory, pixels)
 }
 
-fn catalogue_and_live_identity(gpu: bool) {
+fn catalogue_and_live_identity() {
     let (directory, expected) = fixture();
     let mut workspace = directory.workspace();
-    let mut engine = Engine::default();
-    if gpu {
-        engine.enable_gpu().unwrap();
-    }
+    let mut engine = Engine::new().unwrap();
     let before = engine.gpu_stats();
     let initial = workspace.catalog(&engine.resources).unwrap();
     assert_eq!(
@@ -120,8 +120,8 @@ fn catalogue_and_live_identity(gpu: bool) {
             .all(|r| r.id.is_none() && r.size.is_none() && !r.dirty)
     );
     assert!(engine.resources.snapshot().is_empty());
-    if let Some(before) = before {
-        let after = engine.gpu_stats().unwrap();
+    {
+        let after = engine.gpu_stats();
         assert_eq!(after.upload_bytes, before.upload_bytes);
         assert_eq!(after.readback_bytes, before.readback_bytes);
     }
@@ -161,7 +161,7 @@ local canvas=current[2].image
         &mut engine,
         &format!("local canvas=resource([[{SAVED}]])"),
     );
-    assert_eq!(reused.target, document.target);
+    assert_eq!(reused.target.unwrap(), document.target.unwrap());
     load(
         &mut workspace,
         &mut engine,
@@ -172,7 +172,7 @@ local canvas=current[2].image
     let undone = engine.render(&document.image).unwrap();
     let catalog = workspace.catalog(&engine.resources).unwrap();
     assert_eq!(catalog[1].path, SAVED);
-    assert_eq!(catalog[1].id, Some(document.target));
+    assert_eq!(catalog[1].id, Some(document.target.unwrap()));
     assert!(
         !catalog[1].dirty,
         "undo restores the saved version even without its file"
@@ -183,8 +183,8 @@ local canvas=current[2].image
     let catalog = workspace.catalog(&engine.resources).unwrap();
     assert!(catalog[1].dirty && catalog[2].dirty);
     assert!(catalog[0].id.is_none());
-    if let Some(before) = before {
-        let after = engine.gpu_stats().unwrap();
+    {
+        let after = engine.gpu_stats();
         assert_eq!(after.upload_bytes, before.upload_bytes);
         assert_eq!(after.readback_bytes, 0);
     }
@@ -195,27 +195,23 @@ local canvas=current[2].image
 }
 
 #[test]
-fn directory_discovery_and_lua_handles_follow_session_resources_and_history() {
-    catalogue_and_live_identity(false);
+#[ignore = "requires Vulkan"]
+fn gpu_discovery_is_metadata_only_and_handles_keep_pixels_resident() {
+    catalogue_and_live_identity();
 }
 
 #[test]
 #[ignore = "requires Vulkan"]
-fn gpu_discovery_is_metadata_only_and_handles_keep_pixels_resident() {
-    catalogue_and_live_identity(true);
-}
-
-#[test]
 fn failed_candidate_does_not_publish_discovered_or_new_resources() {
     let (directory, expected) = fixture();
     let mut workspace = directory.workspace();
-    let mut engine = Engine::default();
+    let mut engine = Engine::new().unwrap();
     let document = load(
         &mut workspace,
         &mut engine,
         &format!("local canvas=resource([[{MEMORY}]],4,1)"),
     );
-    let version = engine.resources.get(document.target).unwrap();
+    let version = engine.resources.get(document.target.unwrap()).unwrap();
     let error = workspace
         .load(
             &mut engine,
@@ -231,13 +227,13 @@ resource("images/missing.exr")"#
     assert!(error.contains("missing.exr"));
     assert!(Arc::ptr_eq(
         &version,
-        &engine.resources.get(document.target).unwrap()
+        &engine.resources.get(document.target.unwrap()).unwrap()
     ));
     assert_eq!(engine.resources.snapshot().len(), 1);
     let catalog = workspace.catalog(&engine.resources).unwrap();
     assert_eq!(catalog.len(), 3);
     assert!(catalog[1].id.is_none());
-    assert_eq!(catalog[2].id, Some(document.target));
+    assert_eq!(catalog[2].id, Some(document.target.unwrap()));
     let reopened = load(
         &mut workspace,
         &mut engine,

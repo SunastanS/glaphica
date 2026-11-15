@@ -1,0 +1,68 @@
+{
+  "captured_at": "2026-11-15T16:06:36+08:00",
+  "base_commit": "f70dae1",
+  "source_files": {
+    "glaphica/Cargo.toml": "b7437663326e8dbf6b90d3d42d7d4cfaa8befc58c91097cbdc0a10c44f474ea0",
+    "glaphica/examples/airbrush.lua": "3d05fc33ca7ad41f89b08efbb31c485087668ba1af87d2b5012e9cd8ab1d9649",
+    "glaphica/examples/eraser.lua": "8c57fac1a705955229ffe68b4a18a98d061c770d0f1b975baa323c819bfc257e",
+    "glaphica/examples/feedback.lua": "4fbb53940d0b9a0290ace8f0693b1f429d64e55d6d2b7be84fa731ba8f3f53f7",
+    "glaphica/examples/flat.lua": "59e88e0445e15c53b1b7196b88725a3d78b984a3cc7db5c1dc180f6d5b3c589c",
+    "glaphica/examples/logic.lua": "1e5d9e105d775362f22b7a73ed21b670c242e39088d4ef1cbc575eef61f02751",
+    "glaphica/examples/painting.lua": "96a44c9a042a64be8b6a358b7badc456fe631d487b2c8dcd670efcfc03c56bf8",
+    "glaphica/examples/scatter.lua": "9a73aa296f8ce01c771b4177694c96a740eab5a44a7f27521010377f405983b4",
+    "glaphica/examples/smudge.lua": "649b70676f1f08f991b690683312f8dc65f82701450e01dc5e5166bfc6d5d711",
+    "glaphica/src/display.rs": "4756d541c7c3b52c446dd89a1ed818bb9439b90674d04bb50f23c2fed05a1c6d",
+    "glaphica/src/image_file.rs": "c29e47653650202e4b2f821cf4bca7a8ccc674ddaeeb6edf4393edc136fdff3d",
+    "glaphica/src/lib.rs": "247315176febd3c999f2751fadfb8ed7e6328406838af56772807b1e016f3855",
+    "glaphica/src/live_reload_tests.rs": "f419051c8ed8efdcf1c2b57d72b01daa3867e3d739ad3583b7291f7281557f84",
+    "glaphica/src/main.rs": "347ae94938c124895506f3285c086a4366865e8ce6ba5b2c4f5443436399900b",
+    "glaphica/src/renderer.rs": "044292eafc7d62c83800292f295bc7dc4782a9bc0805a7acf9dc95238f6df313",
+    "glaphica/src/shaders/display.comp": "4ce0907dc4b15f5c05c746d171926d5e08ae2e45a2ccb97d44fd34347a73eeb1",
+    "glaphica/src/shaders/display.comp.spv": "5bea947416e08832545946b94d862287f9a29273e2cc3bc1a9291bcdf78a024c",
+    "glaphica/src/workspace.rs": "ecf6b995d39745b1fab25236f01739e8570780e3e6f517ec58275100c4a9f685",
+    "glaphica/tests/brush_contracts.rs": "5493aff2478adcd9dd9560ecfbfc8535c886b8531fb6d2f665d12fa086bed4c0",
+    "glaphica/tests/gpu_resident.rs": "f58060b39fce498cbbe95eb0b978daa73a72f5f0ca1451d6b51a6e3228a40b50",
+    "glaphica/tests/mapping.rs": "57bce70a81356437ed70997edd799a058625decb3f51a83f74e0d7e8b80697cc",
+    "glaphica/tests/resource_catalog.rs": "db6ba9bee489aeb5b03f22752bf87da3f77e638c4cb1e99a799d7b08b9b10210",
+    "glaphica/tests/workspace.rs": "705735ba37b7246320a4e07f6073f5561071bbd30c4026df97b148bb7c3d9672",
+    "glaphica-lua/Cargo.toml": "f0c7ba26d3dd30e8b51e29ebae1c905eea10552553a21d380b471efa27bfdade",
+    "glaphica-lua/src/lib.rs": "104d7beb5e7596f7629d124a137c5420a1d6cf6f0b45865ae7c84f5c72dde883",
+    "glaphica-render/Cargo.toml": "50f30e6ab64a51e7224d8053bb001f37c9142cc1089e5817c41bd8ac1ec6daef",
+    "glaphica-render/src/geometry.rs": "b77b4ccb1cb679efea488bc3768976874b407c4dfb2aa76a506319c85d9193cf",
+    "glaphica-render/src/gpu.rs": "fc59f98f8a8eb61cb06c3d02915dc969f4206cf62083ac83a0ae9f1eccb628ce",
+    "glaphica-render/src/gpu_graph.rs": "5ed5eb4f043059e90648710a5d82cd42a4ae5e4fe3eb7e1b0bb8b612b8d8f05e",
+    "glaphica-render/src/graph.rs": "8ec29f83189f432e395180127ef0c28207f7e729e155432cd359a7a8d8605261",
+    "glaphica-render/src/lib.rs": "60cdb0a05e12a0110797e35d6446f78431e85b0f3fcde3e5039f1d2c620eb6ea",
+    "glaphica-render/src/shaders/image.comp": "6468ae2811ef45f9e498228383ddfed727092f283728de318201c456069b14b0",
+    "glaphica-render/src/shaders/image.comp.spv": "5309d9085d85c88c99b06c4c89142bc4b5e7e304a95d440aa7d385c5dce72b0e",
+    "glaphica-render/src/storage.rs": "ed1e1618237b60cb83549e91c7c650f3da28cf8fba02a6db803a845efee49bbb",
+    "glaphica-render/src/stroke.rs": "4d975b0cfcf6faaa3c2d25922f2e318c5328ce93bfd34e07b3c8c7083a671b9f"
+  },
+  "code_lines": {
+    "scope": "Rust/Lua/GLSL including tests; excludes documentation and binaries",
+    "before": 10556,
+    "after": 8415,
+    "delta": -2141
+  },
+  "checks": [
+    {
+      "command": "cargo check --workspace --all-targets --offline",
+      "result": "passed"
+    },
+    {
+      "command": "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 cargo test --workspace --release --offline -- --include-ignored --test-threads=1",
+      "result": "passed; existing tests only; no validation diagnostics",
+      "log": "tests.log"
+    },
+    {
+      "command": "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 cargo run --release --offline -q -- --script glaphica/examples/painting.lua --smoke-test --stats",
+      "result": "initial frame, paint update, swapchain recreation; readback_bytes=0; no validation diagnostics",
+      "log": "window.log"
+    }
+  ],
+  "limitations": [
+    "No independent rendering oracle or real input-event E2E. User will design a separate test system.",
+    "CPU/GPU equivalence is not correctness evidence. CPU renderer and dependent comparisons removed.",
+    "Retained existing analytical assertions are not independent of their author."
+  ]
+}

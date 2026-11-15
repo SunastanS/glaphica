@@ -59,3 +59,10 @@ not inherently better.
   user authorization, as described in `.dev-dashboard/README.md`.
 - Product acceptance scope is still a draft. Do not infer whole-product
   completion from the currently implemented engine or invent measurements.
+
+## Design decisions
+
+- Before designing or refactoring a component, read `docs/design-principles.md`
+  and `docs/abstraction-layers.md`. They record user decisions and concept ownership.
+- Keep confirmed decisions distinct from proposed API details; record subsequent
+  user corrections in these documents.

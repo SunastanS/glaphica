@@ -1,0 +1,19 @@
+   Compiling glaphica-render v0.1.0 (/home/sunastans/Code/glaphica/glaphica-render)
+   Compiling glaphica-lua v0.1.0 (/home/sunastans/Code/glaphica/glaphica-lua)
+   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)
+    Finished `release` profile [optimized] target(s) in 3.56s
+     Running tests/migration_check.rs (target/release/deps/migration_check-74927f653f1f76e5)
+
+running 1 test
+painting: CPU/GPU max error 0
+airbrush: CPU/GPU max error 0.00002771616
+scatter: CPU/GPU max error 0
+flat: CPU/GPU max error 0
+eraser: CPU/GPU max error 0
+smudge: CPU/GPU max error 0
+feedback: CPU/GPU max error 0.00000011920929
+logic: CPU/GPU max error 0.0000036358833
+test examples_cpu_and_gpu ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.81s
+

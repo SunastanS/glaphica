@@ -1,0 +1,131 @@
+   Compiling glaphica-render v0.1.0 (/home/sunastans/Code/glaphica/glaphica-render)
+   Compiling glaphica-lua v0.1.0 (/home/sunastans/Code/glaphica/glaphica-lua)
+   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.93s
+     Running unittests src/lib.rs (target/debug/deps/glaphica-f6f871f570390cf1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/glaphica-e61350813d74b7f5)
+
+running 5 tests
+test live_reload_tests::gpu_saved_scripts_preserve_paint_and_history_without_readback ... ignored, requires Vulkan
+test live_reload_tests::listing_resources_during_painting_preserves_the_stroke_and_prints_reusable_lua ... ok
+test live_reload_tests::edits_during_a_stroke_wait_and_only_the_latest_version_survives_commit_or_cancel ... ok
+test live_reload_tests::queued_workspace_save_waits_for_commit_or_cancel_and_does_not_rewrite_lua ... ok
+test live_reload_tests::saved_scripts_replace_the_live_document_without_losing_paint_or_history ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/brush_contracts.rs (target/debug/deps/brush_contracts-66a73e2f17001770)
+
+running 9 tests
+test resident_affine_masked_eraser_preserves_premultiplication_and_stroke_opacity ... ignored, requires Vulkan compute device; run --ignored
+test resident_lua_bindings_ordered_dabs_feedback_and_history ... ignored, requires Vulkan
+test resident_smudge_transports_premultiplied_rgba_and_resets_at_path_breaks ... ignored, requires Vulkan compute device; run --ignored
+test resident_source_and_mask_reads_precede_writes_and_mask_only_target_feedback_is_live ... ignored, requires Vulkan compute device; run --ignored
+test series_order_keeps_context_with_image_and_preserves_groups ... ok
+test source_and_mask_reads_precede_writes_and_mask_only_target_feedback_is_live ... ok
+test lua_bindings_ordered_dabs_feedback_and_history ... ok
+test affine_masked_eraser_preserves_premultiplication_and_stroke_opacity ... ok
+test smudge_transports_premultiplied_rgba_and_resets_at_path_breaks ... ok
+
+test result: ok. 5 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gpu.rs (target/debug/deps/gpu-8bc8d8ce79af6d55)
+
+running 4 tests
+test gpu_engine_matches_dab_snapshots_preview_commit_cancel_and_history ... ignored, requires Vulkan compute device; run --ignored
+test graph_preserves_sampling_groups_and_versions ... ignored, requires Vulkan compute device; run --ignored
+test image_stamp_matches_canvas_sampling_addition_and_half_precision_commit ... ignored, requires Vulkan compute device; run --ignored
+test mesh_preserves_intermediate_resampling_and_visible_triangle_order ... ignored, requires Vulkan compute device; run --ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gpu_resident.rs (target/debug/deps/gpu_resident-6aa3e09907295bb4)
+
+running 4 tests
+test cached_shared_mesh_tracks_live_versions_and_stroke_overrides ... ignored, requires Vulkan compute device; run --ignored
+test dirty_updates_accumulate_through_shared_nested_meshes_without_changing_old_frames ... ignored, requires Vulkan compute device; run --ignored
+test frame_snapshots_survive_slot_reuse_cancellation_errors_and_history ... ignored, requires Vulkan compute device; run --ignored
+test interactive_updates_keep_pixels_resident_and_batch_small_brush_work ... ignored, requires Vulkan compute device; run --ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mapping.rs (target/debug/deps/mapping-a1bb190753bed261)
+
+running 4 tests
+test collapsed_face_breaks_paths_while_continuous_shared_edges_preserve_them ... ok
+test crossing_an_unobserved_overlap_never_joins_distant_resource_points ... ok
+test nested_mirrors_use_total_document_handedness ... ok
+test prepared_point_mapping_preserves_occlusion_parity_and_translated_boundaries ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/resource_catalog.rs (target/debug/deps/resource_catalog-42074d8771cd37b1)
+
+running 3 tests
+test gpu_discovery_is_metadata_only_and_handles_keep_pixels_resident ... ignored, requires Vulkan
+test failed_candidate_does_not_publish_discovered_or_new_resources ... ok
+test directory_discovery_and_lua_handles_follow_session_resources_and_history ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/semantics.rs (target/debug/deps/semantics-7d4c949b2ec82814)
+
+running 8 tests
+test group_opacity_applies_after_internal_composition ... ok
+test nested_meshes_sample_the_materialized_intermediate_image ... ok
+test a_dab_reads_before_all_its_writes_and_the_next_reads_the_current_draft ... ok
+test input_packet_boundaries_and_repeated_clock_values_do_not_duplicate_dabs ... ok
+test tile_boundaries_and_publishing_preserve_logical_content ... ok
+test non_round_stamps_accumulate_all_channels_before_pigment_opacity_caps_the_stroke ... ok
+test zero_dab_draft_is_a_complete_atomic_replacement_with_one_history_entry ... ok
+test lua_reload_is_atomic_and_temporary_handles_cannot_alias_a_later_stroke ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/workspace.rs (target/debug/deps/workspace-69c32b1a60cf71d6)
+
+running 6 tests
+test gpu_reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable ... ignored, requires Vulkan
+test gpu_reopens_raw_half_channels_without_downloading_or_baking_display_instances ... ignored, requires Vulkan
+test only_explicit_dirty_saves_download_raw_resources ... ignored, requires Vulkan
+test exr_retains_raw_half_channels_and_shared_instances_save_one_resource ... ok
+test saved_version_identity_tracks_undo_and_redo ... ok
+test reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable ... ok
+
+test result: ok. 3 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/glaphica_lua-6332c7374def3673)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/glaphica_render-3da865a2d5d51d2b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_lua
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

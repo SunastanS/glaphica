@@ -107,7 +107,8 @@ vec4 stamp_pixel(uvec2 point) {
     if ((params.meta.w & 2u) != 0u) {
         weight = sample_pixel(2, vec2(uv * dvec2(params.sizes.xy)), params.sizes.xy).a * weight;
     }
-    precise vec4 result = old + sampled * weight;
+    precise vec4 source = sampled * weight;
+    precise vec4 result = source + old * ((params.meta.w & 4u) != 0u ? 1.0 - source.a : 1.0);
     return result;
 }
 
@@ -189,7 +190,7 @@ void main() {
                 result = bottom;
             } else {
                 vec4 top = pixel(1, ivec2(point), params.sizes.zw);
-                result = top + (1.0 - top.a) * bottom;
+                result = top + (params.meta.w == 0u ? 1.0 - top.a : 1.0) * bottom;
             }
             break;
         }

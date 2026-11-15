@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use glaphica::geometry::{MeshMap, MeshVersion, Point, PointMapping, map_path, map_point};
+use glaphica_render::geometry::{MeshMap, MeshVersion, Point, PointMapping, map_path, map_point};
 
 fn overlap(top: [Point; 3]) -> Arc<MeshMap> {
     Arc::new(

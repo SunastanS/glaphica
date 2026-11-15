@@ -1,0 +1,7 @@
+Glaphica backend: Vulkan compute: NVIDIA GeForce RTX 3090
+Watching /home/sunastans/Code/glaphica/glaphica/examples/painting.lua — save in an external editor to update the GUI
+Glaphica resources — committed state; L in the window lists again:
+  State        Size           Lua reference
+  unsaved      256 x 320      resource("images/ink.exr")
+Vulkan smoke test completed: presented initial frame, painted update, swapchain recreation
+GPU stats: GpuStats { dispatches: 302, dispatch_pixels: 5510984, submissions: 14, waits: 1, upload_bytes: 400, readback_bytes: 0, allocations: 116, reused_allocations: 200, allocated_bytes: 172458496, peak_allocated_bytes: 172458496 }

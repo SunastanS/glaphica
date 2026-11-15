@@ -1,13 +1,12 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::Arc,
 };
 
 use crate::{
     gpu::{Gpu, GpuContext, GpuImage, GpuStats},
     graph::{self, Image, Node},
-    script::DabProgram,
     storage::{Raster, Rect, ResourceId, ResourceStore, ResourceVersion, validate_dimensions},
 };
 
@@ -21,6 +20,7 @@ pub struct BrushInput {
 
 #[derive(Clone, Debug)]
 pub struct Stamp {
+    pub mode: graph::BlendMode,
     pub target: ResourceId,
     pub image: Image,
     pub radius: f32,
@@ -103,12 +103,29 @@ impl StampPlacement {
     }
 }
 
+pub trait DabProgram: std::fmt::Debug {
+    fn reset_budget(&self) {}
+    fn record(&self, input: BrushInput, start: bool) -> Result<Vec<(Stamp, [f32; 2])>, String>;
+}
+
+impl DabProgram for Vec<Stamp> {
+    fn record(&self, input: BrushInput, _start: bool) -> Result<Vec<(Stamp, [f32; 2])>, String> {
+        Ok(self
+            .iter()
+            .map(|stamp| {
+                let mut stamp = stamp.clone();
+                stamp.amount *= input.amount;
+                (stamp, input.position)
+            })
+            .collect())
+    }
+}
+
 #[derive(Debug)]
 pub struct BrushPlan {
     pub spacing: f32,
     pub interval: Option<f64>,
-    pub stamps: Vec<Stamp>,
-    pub on_dab: Option<DabProgram>,
+    pub on_dab: Box<dyn DabProgram>,
 }
 
 #[derive(Debug)]
@@ -131,7 +148,6 @@ struct ActiveStroke {
     gpu_draft: RefCell<Option<Arc<ResourceVersion>>>,
     gpu_draft_source: RefCell<Option<GpuImage>>,
     draft_current: Cell<bool>,
-    feedback_images: HashSet<usize>,
 }
 
 struct HistoryEntry {
@@ -140,60 +156,35 @@ struct HistoryEntry {
     after: Arc<ResourceVersion>,
 }
 
-pub enum Frame {
-    Cpu(Raster),
-    Gpu(GpuImage),
-}
-
-impl Frame {
-    pub fn dimensions(&self) -> (u32, u32) {
-        match self {
-            Self::Cpu(image) => (image.width, image.height),
-            Self::Gpu(image) => (image.width, image.height),
-        }
-    }
-}
-
-#[derive(Default)]
 pub struct Engine {
     pub resources: ResourceStore,
-    gpu: Option<RefCell<Gpu>>,
+    gpu: RefCell<Gpu>,
     active: Option<ActiveStroke>,
     history: Vec<HistoryEntry>,
     history_cursor: usize,
 }
 
 impl Engine {
-    pub fn enable_gpu(&mut self) -> Result<(), String> {
-        self.require_idle()?;
-        if self.gpu.is_none() {
-            self.gpu = Some(RefCell::new(Gpu::new()?));
-        }
-        Ok(())
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            resources: ResourceStore::default(),
+            gpu: RefCell::new(Gpu::new()?),
+            active: None,
+            history: Vec::new(),
+            history_cursor: 0,
+        })
     }
 
     pub fn backend_name(&self) -> String {
-        self.gpu.as_ref().map_or_else(
-            || "CPU reference".into(),
-            |gpu| format!("Vulkan compute: {}", gpu.borrow().device_name()),
-        )
+        format!("Vulkan compute: {}", self.gpu.borrow().device_name())
     }
 
-    /// Explicit CPU inspection; downloads pixels when the GPU backend is enabled.
-    pub fn evaluate(
-        &self,
-        image: &Image,
-        resources: &HashMap<ResourceId, Arc<ResourceVersion>>,
-    ) -> Result<Raster, String> {
-        evaluate(self.gpu.as_ref(), image, resources)
+    pub fn gpu_context(&self) -> Arc<GpuContext> {
+        self.gpu.borrow().context()
     }
 
-    pub fn gpu_context(&self) -> Option<Arc<GpuContext>> {
-        self.gpu.as_ref().map(|gpu| gpu.borrow().context())
-    }
-
-    pub fn gpu_stats(&self) -> Option<GpuStats> {
-        self.gpu.as_ref().map(|gpu| gpu.borrow().stats())
+    pub fn gpu_stats(&self) -> GpuStats {
+        self.gpu.borrow().stats()
     }
 
     /// The graph has passed validation for this resource layout; replacing versions keeps dimensions.
@@ -201,36 +192,31 @@ impl Engine {
         &self,
         image: &Image,
         resources: &HashMap<ResourceId, Arc<ResourceVersion>>,
-    ) -> Result<Frame, String> {
-        match &self.gpu {
-            Some(gpu) => {
-                let mut gpu = gpu.borrow_mut();
-                let result = (|| {
-                    let output = gpu.record_image(image, resources, &HashMap::new())?;
-                    gpu.submit()?;
-                    Ok(Frame::Gpu(output))
-                })();
-                if result.is_err() {
-                    gpu.abort();
-                }
-                result
-            }
-            None => graph::evaluate_validated(image, resources).map(Frame::Cpu),
+    ) -> Result<GpuImage, String> {
+        let mut gpu = self.gpu.borrow_mut();
+        let result = (|| {
+            let output = gpu.record_image(image, resources, &HashMap::new())?;
+            gpu.submit()?;
+            Ok(output)
+        })();
+        if result.is_err() {
+            gpu.abort();
         }
+        result
     }
 
     /// Renders a validated document graph against its current resource versions.
-    pub fn render(&self, image: &Image) -> Result<Frame, String> {
-        match (&self.gpu, &self.active) {
-            (Some(gpu), Some(active)) => {
-                let mut gpu = gpu.borrow_mut();
+    pub fn render(&self, image: &Image) -> Result<GpuImage, String> {
+        match &self.active {
+            Some(active) => {
+                let mut gpu = self.gpu.borrow_mut();
                 let result = (|| {
                     let draft = active.resident_draft(&mut gpu)?;
                     let mut resources = active.frozen.clone();
                     resources.insert(active.plan.target, draft);
                     let output = gpu.record_image(image, &resources, &HashMap::new())?;
                     gpu.submit()?;
-                    Ok(Frame::Gpu(output))
+                    Ok(output)
                 })();
                 if result.is_err() {
                     // Aborting may discard the commands that produced this cached draft.
@@ -241,28 +227,16 @@ impl Engine {
                 }
                 result
             }
-            (None, Some(_)) => graph::evaluate_validated(image, &self.preview()?).map(Frame::Cpu),
             _ => self.render_snapshot(image, &self.resources.snapshot()),
         }
     }
 
-    pub fn read_frame(&self, frame: &Frame) -> Result<Raster, String> {
-        match frame {
-            Frame::Cpu(raster) => Ok(raster.clone()),
-            Frame::Gpu(image) => self
-                .gpu
-                .as_ref()
-                .ok_or("GPU frame without a GPU backend")?
-                .borrow_mut()
-                .read_image(image),
-        }
+    pub fn read_frame(&self, frame: &GpuImage) -> Result<Raster, String> {
+        self.gpu.borrow_mut().read_image(frame)
     }
 
-    pub(crate) fn import_resource(&self, raster: &Raster) -> Result<Arc<ResourceVersion>, String> {
-        let Some(gpu) = &self.gpu else {
-            return Ok(Arc::new(raster.to_version()));
-        };
-        let mut gpu = gpu.borrow_mut();
+    pub fn import_resource(&self, raster: &Raster) -> Result<Arc<ResourceVersion>, String> {
+        let mut gpu = self.gpu.borrow_mut();
         let result = (|| {
             let bytes = raster
                 .pixels
@@ -284,9 +258,9 @@ impl Engine {
         result
     }
 
-    pub(crate) fn read_resource(&self, version: &ResourceVersion) -> Result<Raster, String> {
+    pub fn read_resource(&self, version: &ResourceVersion) -> Result<Raster, String> {
         if let Some(image) = version.gpu_image() {
-            return self.gpu.as_ref().unwrap().borrow_mut().read_image(image);
+            return self.gpu.borrow_mut().read_image(image);
         }
         Ok(Raster {
             width: version.width,
@@ -311,22 +285,16 @@ impl Engine {
         {
             return Err("brush interval must be finite and positive".into());
         }
-        if plan.temporary.len() > 128 || plan.brush.stamps.len() > 128 {
-            return Err("a stroke is limited to 128 temporary resources and stamps".into());
+        if plan.temporary.len() > 128 {
+            return Err("a stroke is limited to 128 temporary resources".into());
         }
         for (&id, resource) in &plan.temporary {
-            if frozen.contains_key(&id) {
+            if frozen.contains_key(&id) && id != plan.target {
                 return Err(format!(
                     "temporary resource {id} collides with a document resource"
                 ));
             }
             validate_dimensions(resource.width, resource.height)?;
-        }
-        for stamp in &plan.brush.stamps {
-            if !plan.temporary.contains_key(&stamp.target) {
-                return Err("stamps can only write to declared temporary resources".into());
-            }
-            stamp.validate()?;
         }
         let mut reads = frozen.clone();
         reads.extend(
@@ -335,21 +303,6 @@ impl Engine {
                 .map(|(&id, version)| (id, version.clone())),
         );
         graph::validate(&plan.draft, &reads)?;
-        let mut pattern_pixels = 0u64;
-        let mut feedback_images = HashSet::new();
-        for stamp in &plan.brush.stamps {
-            for source in stamp.sources() {
-                let (width, height) = graph::validate(source, &reads)?;
-                pattern_pixels += u64::from(width) * u64::from(height);
-                if references_resource(source, plan.target) {
-                    feedback_images.insert(Arc::as_ptr(source) as usize);
-                }
-            }
-        }
-        if pattern_pixels > 16_777_216 {
-            return Err("dab patterns exceed the evaluation pixel budget".into());
-        }
-        // ActiveStroke owns the accepted plan; only pixels change until the stroke ends.
         let active = ActiveStroke {
             distance_to_next: f64::from(plan.brush.spacing),
             elapsed_ticks: 0,
@@ -362,10 +315,9 @@ impl Engine {
             frozen,
             input: None,
             time: 0.0,
-            feedback_images,
         };
-        if let Some(gpu) = &self.gpu {
-            let mut gpu = gpu.borrow_mut();
+        {
+            let mut gpu = self.gpu.borrow_mut();
             let result = (|| {
                 for (&id, version) in &active.plan.temporary {
                     active
@@ -373,28 +325,13 @@ impl Engine {
                         .borrow_mut()
                         .insert(id, gpu.import_version(version)?);
                 }
-                let draft = active.resident_draft(&mut gpu)?;
-                let mut overrides = active.gpu_temporary.borrow().clone();
-                overrides.insert(active.plan.target, draft.gpu_image().unwrap().clone());
-                for stamp in &active.plan.brush.stamps {
-                    for source in stamp.sources() {
-                        gpu.record_image(source, &reads, &overrides)?;
-                    }
-                }
+                active.resident_draft(&mut gpu)?;
                 gpu.submit()
             })();
             if result.is_err() {
                 gpu.abort();
             }
             result?;
-        } else {
-            let preview = Arc::new(active.materialize_cpu()?);
-            reads.insert(active.plan.target, preview);
-            for stamp in &active.plan.brush.stamps {
-                for source in stamp.sources() {
-                    graph::evaluate_validated(source, &reads)?;
-                }
-            }
         }
         self.active = Some(active);
         Ok(())
@@ -402,7 +339,7 @@ impl Engine {
 
     pub fn feed_path(&mut self, points: &[BrushInput]) -> Result<(), String> {
         let mut active = self.active.take().ok_or("there is no active stroke")?;
-        let result = active.feed_path(points, self.gpu.as_ref());
+        let result = active.feed_path(points, &self.gpu);
         self.finish_update(result)?;
         self.active = Some(active);
         Ok(())
@@ -417,7 +354,7 @@ impl Engine {
 
     pub fn tick(&mut self, time_seconds: f64) -> Result<(), String> {
         let mut active = self.active.take().ok_or("there is no active stroke")?;
-        let result = active.tick(time_seconds, self.gpu.as_ref());
+        let result = active.tick(time_seconds, &self.gpu);
         self.finish_update(result)?;
         self.active = Some(active);
         Ok(())
@@ -425,7 +362,7 @@ impl Engine {
 
     pub fn commit(&mut self) -> Result<bool, String> {
         let active = self.active.take().ok_or("there is no active stroke")?;
-        let after = active.version(self.gpu.as_ref())?;
+        let after = active.version(&self.gpu)?;
         if Arc::ptr_eq(&after, &active.original) || after == active.original {
             return Ok(false);
         }
@@ -475,28 +412,18 @@ impl Engine {
             .and_then(|active| active.plan.brush.interval)
     }
 
-    pub fn preview(&self) -> Result<HashMap<ResourceId, Arc<ResourceVersion>>, String> {
-        let Some(active) = &self.active else {
-            return Ok(self.resources.snapshot());
-        };
-        let mut resources = active.frozen.clone();
-        resources.insert(active.plan.target, active.version(self.gpu.as_ref())?);
-        Ok(resources)
-    }
-
     fn finish_update(&self, result: Result<(), String>) -> Result<(), String> {
-        if let Some(gpu) = &self.gpu {
-            let mut gpu = gpu.borrow_mut();
-            if result.is_err() {
-                gpu.abort();
-            } else {
-                gpu.submit()?;
-            }
+        let mut gpu = self.gpu.borrow_mut();
+        if result.is_err() {
+            gpu.abort();
+        } else {
+            gpu.submit()?;
         }
+
         result
     }
 
-    pub(crate) fn require_idle(&self) -> Result<(), String> {
+    pub fn require_idle(&self) -> Result<(), String> {
         if self.is_active() {
             Err("finish or cancel the active stroke first".into())
         } else {
@@ -567,10 +494,7 @@ impl ActiveStroke {
         Ok(version)
     }
 
-    fn version(&self, gpu: Option<&RefCell<Gpu>>) -> Result<Arc<ResourceVersion>, String> {
-        let Some(gpu) = gpu else {
-            return self.materialize_cpu().map(Arc::new);
-        };
+    fn version(&self, gpu: &RefCell<Gpu>) -> Result<Arc<ResourceVersion>, String> {
         let mut gpu = gpu.borrow_mut();
         let result = (|| {
             let version = self.resident_draft(&mut gpu)?;
@@ -579,7 +503,11 @@ impl ActiveStroke {
                 Node::Snapshot(version) if Arc::ptr_eq(version, &self.original) => {
                     Ok(self.original.clone())
                 }
-                Node::Resource(id) if *id == self.plan.target => Ok(self.original.clone()),
+                Node::Resource(id)
+                    if *id == self.plan.target && !self.plan.temporary.contains_key(id) =>
+                {
+                    Ok(self.original.clone())
+                }
                 _ => Ok(version),
             }
         })();
@@ -592,28 +520,7 @@ impl ActiveStroke {
         result
     }
 
-    fn materialize_cpu(&self) -> Result<ResourceVersion, String> {
-        let raster = graph::evaluate_validated(&self.plan.draft, &self.base_snapshot())?;
-        if self.original.gpu_image().is_some() {
-            return Err("CPU stroke cannot modify a GPU resource".into());
-        }
-        let mut result = (*self.original).clone();
-        for y in 0..result.height {
-            for x in 0..result.width {
-                let color = raster.get(x as i32, y as i32);
-                if color != result.get(x as i32, y as i32) {
-                    result.set(x, y, color);
-                }
-            }
-        }
-        Ok(result)
-    }
-
-    fn feed_path(
-        &mut self,
-        points: &[BrushInput],
-        gpu: Option<&RefCell<Gpu>>,
-    ) -> Result<(), String> {
+    fn feed_path(&mut self, points: &[BrushInput], gpu: &RefCell<Gpu>) -> Result<(), String> {
         if points.iter().any(|input| {
             input.position.iter().any(|v| !v.is_finite())
                 || !input.amount.is_finite()
@@ -621,9 +528,7 @@ impl ActiveStroke {
         }) {
             return Err("input needs finite positions and a finite nonnegative amount".into());
         }
-        if let Some(program) = &self.plan.brush.on_dab {
-            program.reset_budget();
-        }
+        self.plan.brush.on_dab.reset_budget();
         let spacing = f64::from(self.plan.brush.spacing);
         let mut remaining_dabs = MAX_DABS_PER_UPDATE;
         for &point in points {
@@ -677,13 +582,11 @@ impl ActiveStroke {
         Ok(())
     }
 
-    fn tick(&mut self, time: f64, gpu: Option<&RefCell<Gpu>>) -> Result<(), String> {
+    fn tick(&mut self, time: f64, gpu: &RefCell<Gpu>) -> Result<(), String> {
         if !time.is_finite() || time < self.time {
             return Err("stroke time must be finite and monotonic".into());
         }
-        if let Some(program) = &self.plan.brush.on_dab {
-            program.reset_budget();
-        }
+        self.plan.brush.on_dab.reset_budget();
         if let Some(interval) = self.plan.brush.interval {
             let elapsed = (time / interval + 1e-9).floor();
             if !elapsed.is_finite() || elapsed >= u64::MAX as f64 {
@@ -709,9 +612,9 @@ impl ActiveStroke {
         &mut self,
         calls: &[(Stamp, [f32; 2])],
         reads_target: bool,
+        reads: &HashMap<ResourceId, Arc<ResourceVersion>>,
         gpu: &mut Gpu,
     ) -> Result<(), String> {
-        let reads = self.base_snapshot();
         let mut overrides = self.gpu_temporary.borrow().clone();
         if reads_target {
             overrides.insert(
@@ -721,11 +624,11 @@ impl ActiveStroke {
         }
         let mut patterns = Vec::with_capacity(calls.len());
         for (stamp, _) in calls {
-            let image = gpu.record_image(&stamp.image, &reads, &overrides)?;
+            let image = gpu.record_image(&stamp.image, reads, &overrides)?;
             let mask = stamp
                 .mask
                 .as_ref()
-                .map(|mask| gpu.record_image(mask, &reads, &overrides))
+                .map(|mask| gpu.record_image(mask, reads, &overrides))
                 .transpose()?;
             patterns.push((image, mask));
         }
@@ -739,120 +642,42 @@ impl ActiveStroke {
         Ok(())
     }
 
-    fn dab(&mut self, input: BrushInput, gpu: Option<&RefCell<Gpu>>) -> Result<(), String> {
-        let calls = match &self.plan.brush.on_dab {
-            Some(program) => program.record(input, self.input.is_none())?,
-            None => self
-                .plan
-                .brush
-                .stamps
-                .iter()
-                .map(|stamp| {
-                    let mut stamp = stamp.clone();
-                    stamp.amount *= input.amount;
-                    if !stamp.amount.is_finite() {
-                        return Err("stamp amount exceeds the finite range".to_string());
-                    }
-                    Ok((stamp, input.position))
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        };
+    fn dab(&mut self, input: BrushInput, gpu: &RefCell<Gpu>) -> Result<(), String> {
+        let calls = self.plan.brush.on_dab.record(input, self.input.is_none())?;
+        if calls.len() > 128 {
+            return Err("at most 128 operations per dab".into());
+        }
         if calls.is_empty() {
             return Ok(());
         }
-        let reads_target = calls.iter().any(|(stamp, _)| {
-            stamp.sources().any(|source| {
-                self.feedback_images
-                    .contains(&(Arc::as_ptr(source) as usize))
-            })
-        });
-        if let Some(gpu) = gpu {
-            return self.dab_gpu(&calls, reads_target, &mut gpu.borrow_mut());
-        }
-        let mut reads = self.base_snapshot();
-        if reads_target {
-            reads.insert(self.plan.target, Arc::new(self.materialize_cpu()?));
-        }
-        // Every pattern is resolved before any destination is modified.
-        let mut patterns = Vec::new();
+        let reads = self.base_snapshot();
+        let mut pixels = 0u64;
         for (stamp, _) in &calls {
-            let image = graph::evaluate_validated(&stamp.image, &reads)?;
-            let mask = stamp
-                .mask
-                .as_ref()
-                .map(|mask| graph::evaluate_validated(mask, &reads))
-                .transpose()?;
-            patterns.push((image, mask));
-        }
-        drop(reads);
-        for ((stamp, position), (image, mask)) in calls.iter().zip(patterns) {
-            let destination = Arc::make_mut(self.plan.temporary.get_mut(&stamp.target).unwrap());
-            let placement = stamp.placement(*position);
-            let region = placement.region(destination.width, destination.height);
-            for y in region.y0..region.y1 {
-                for x in region.x0..region.x1 {
-                    let pixel = [f64::from(x) + 0.5, f64::from(y) + 0.5];
-                    let delta = [
-                        pixel[0] - placement.center[0],
-                        pixel[1] - placement.center[1],
-                    ];
-                    let m = placement.inverse;
-                    let local = [
-                        m[0] * delta[0] + m[1] * delta[1],
-                        m[2] * delta[0] + m[3] * delta[1],
-                    ];
-                    if local[0].abs() > 1.0 || local[1].abs() > 1.0 {
-                        continue;
-                    }
-                    let sample = if stamp.canvas_sampling {
-                        [pixel[0], pixel[1]]
-                    } else {
-                        [
-                            (local[0] * 0.5 + 0.5) * f64::from(image.width),
-                            (local[1] * 0.5 + 0.5) * f64::from(image.height),
-                        ]
-                    };
-                    let weight = mask.as_ref().map_or(1.0, |mask| {
-                        mask.sample(
-                            ((local[0] * 0.5 + 0.5) * f64::from(mask.width)) as f32,
-                            ((local[1] * 0.5 + 0.5) * f64::from(mask.height)) as f32,
-                        )[3]
-                    });
-                    let amount = weight * stamp.amount;
-                    let source = image
-                        .sample(
-                            (sample[0] + f64::from(stamp.sample_offset[0])) as f32,
-                            (sample[1] + f64::from(stamp.sample_offset[1])) as f32,
-                        )
-                        .map(|value| value * amount);
-                    let old = destination.get(x as i32, y as i32);
-                    destination.set(
-                        x,
-                        y,
-                        std::array::from_fn(|channel| old[channel] + source[channel]),
-                    );
-                }
+            stamp.validate()?;
+            if !self.plan.temporary.contains_key(&stamp.target) {
+                return Err("stamp target is outside this stroke".into());
+            }
+            for source in stamp.sources() {
+                let (w, h) = graph::validate(source, &reads)?;
+                pixels += u64::from(w) * u64::from(h);
             }
         }
-        Ok(())
-    }
-}
-
-fn evaluate(
-    gpu: Option<&RefCell<Gpu>>,
-    image: &Image,
-    resources: &HashMap<ResourceId, Arc<ResourceVersion>>,
-) -> Result<Raster, String> {
-    match gpu {
-        Some(gpu) => gpu.borrow_mut().evaluate(image, resources),
-        None => graph::evaluate(image, resources),
+        if pixels > 16_777_216 {
+            return Err("dab patterns exceed the evaluation pixel budget".into());
+        }
+        let reads_target = calls.iter().any(|(stamp, _)| {
+            stamp
+                .sources()
+                .any(|source| references_resource(source, self.plan.target))
+        });
+        self.dab_gpu(&calls, reads_target, &reads, &mut gpu.borrow_mut())
     }
 }
 
 fn references_resource(image: &Image, target: ResourceId) -> bool {
     match image.as_ref() {
         Node::Resource(id) => *id == target,
-        Node::Over { bottom, top } => {
+        Node::Over { bottom, top, .. } => {
             references_resource(bottom, target) || references_resource(top, target)
         }
         Node::Normalize { input, weight } => {

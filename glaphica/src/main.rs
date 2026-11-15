@@ -1,3 +1,5 @@
+use glaphica::workspace::Workspace;
+use glaphica_lua::Document;
 mod display;
 mod renderer;
 
@@ -10,12 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glaphica::{
+use glaphica_render::{
     geometry::{self, Point},
-    script::Document,
+    gpu::GpuImage,
     storage::Color,
-    stroke::{BrushInput, Engine, Frame},
-    workspace::Workspace,
+    stroke::{BrushInput, Engine},
 };
 use winit::{
     application::ApplicationHandler,
@@ -46,7 +47,6 @@ struct Options {
     output: Option<PathBuf>,
     demo: bool,
     smoke: bool,
-    cpu: bool,
     stats: bool,
     save: bool,
 }
@@ -123,14 +123,9 @@ fn main() -> Result<()> {
             "--stats" => options.stats = true,
             "--save" => options.save = true,
             "--smoke-test" => options.smoke = true,
-            "--backend" => match args.next().as_deref() {
-                Some("cpu") => options.cpu = true,
-                Some("gpu") => options.cpu = false,
-                _ => return Err("--backend must be gpu or cpu".into()),
-            },
             "--help" | "-h" => {
                 println!(
-                    "Glaphica [--workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--backend gpu|cpu] [--stats]\n\
+                    "Glaphica [--workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
                     Drag: paint | Middle drag: pan | Wheel: zoom | F: fit\n\
                     Esc: cancel | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: history\n\
                     1-4: color | [ ]: radius | R: retry Lua | L: list resources | Ctrl+S: save resources | S: export glaphica-export.ppm\n\
@@ -206,10 +201,11 @@ fn resource_reference(path: &str) -> String {
 }
 
 fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), String> {
-    let target = engine.resources.get(document.target)?;
+    let target_id = document.target.ok_or("select a document target first")?;
+    let target = engine.resources.get(target_id)?;
     let (width, height) = (target.width as f32, target.height as f32);
     for (line, color) in PALETTE[..3].iter().enumerate() {
-        let before = engine.resources.get(document.target)?;
+        let before = engine.resources.get(target_id)?;
         let plan = document.stroke_plan(&engine.resources, 1.0, Some(*color))?;
         engine.begin(plan)?;
         let inputs: Vec<_> = (0..=96)
@@ -231,11 +227,11 @@ fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), Str
         if !engine.commit()? {
             return Err("demo stroke did not change the target resource".into());
         }
-        let after = engine.resources.get(document.target)?;
-        if !engine.undo()? || engine.resources.get(document.target)? != before {
+        let after = engine.resources.get(target_id)?;
+        if !engine.undo()? || engine.resources.get(target_id)? != before {
             return Err("demo undo did not restore the previous resource version".into());
         }
-        if !engine.redo()? || engine.resources.get(document.target)? != after {
+        if !engine.redo()? || engine.resources.get(target_id)? != after {
             return Err("demo redo did not restore the committed resource version".into());
         }
     }
@@ -249,7 +245,7 @@ struct App {
     save_pending: bool,
     script: Option<WatchedScript>,
     script_status: String,
-    frame: Frame,
+    frame: GpuImage,
     frame_dirty: bool,
     view: View,
     renderer: Option<Renderer>,
@@ -309,12 +305,7 @@ impl App {
             .map(std::fs::read_to_string)
             .transpose()?
             .unwrap_or_else(|| DEFAULT_SCRIPT.into());
-        let mut engine = Engine::default();
-        if !options.cpu {
-            engine.enable_gpu().map_err(|error| format!(
-                "Vulkan compute initialization failed: {error}. Use --backend cpu for the reference renderer."
-            ))?;
-        }
+        let mut engine = Engine::new()?;
         eprintln!("Glaphica backend: {}", engine.backend_name());
         let name = path
             .as_ref()
@@ -483,6 +474,10 @@ impl App {
     }
 
     fn paint(&mut self) -> std::result::Result<(), String> {
+        if !self.document.is_ready() {
+            self.status = "Select a target and tool before drawing".into();
+            return Ok(());
+        }
         let point = self.view.document_point(self.cursor);
         if !self.engine.is_active() {
             let Some(mapped) = self.document.mapping.map(point) else {
@@ -745,10 +740,7 @@ impl ApplicationHandler for App {
                     .with_inner_size(PhysicalSize::new(1100, 800)),
             )
             .map_err(|error| -> Box<dyn std::error::Error> { error.into() })
-            .and_then(|window| match self.engine.gpu_context() {
-                Some(context) => Renderer::new_gpu(window, context),
-                None => Renderer::new(window),
-            });
+            .and_then(|window| Renderer::new(window, self.engine.gpu_context()));
         match result {
             Ok(renderer) => {
                 let size = renderer.window().inner_size();
@@ -779,13 +771,7 @@ impl ApplicationHandler for App {
                 }
                 let mut presented = false;
                 if let Some(renderer) = &mut self.renderer {
-                    let result = match &self.frame {
-                        Frame::Cpu(raster) => renderer
-                            .draw(|w, h, bgra| display::pixels(raster, &self.view, w, h, bgra)),
-                        Frame::Gpu(image) => {
-                            renderer.draw_gpu(image, self.view.scale, self.view.offset)
-                        }
-                    };
+                    let result = renderer.draw(&self.frame, self.view.scale, self.view.offset);
                     match result {
                         Ok(value) => presented = value,
                         Err(error) => {

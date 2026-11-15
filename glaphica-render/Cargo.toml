@@ -1,0 +1,8 @@
+[package]
+name = "glaphica-render"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ash = "0.38.0"
+half = { version = "2.7", default-features = false, features = ["std"] }

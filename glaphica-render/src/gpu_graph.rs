@@ -133,15 +133,6 @@ impl GraphCache {
 }
 
 impl Gpu {
-    pub fn evaluate(
-        &mut self,
-        image: &Image,
-        resources: &HashMap<ResourceId, Arc<ResourceVersion>>,
-    ) -> Result<Raster, String> {
-        let output = self.evaluate_image(image, resources, &HashMap::new())?;
-        self.read_image(&output)
-    }
-
     pub fn evaluate_image(
         &mut self,
         image: &Image,
@@ -222,7 +213,7 @@ impl Gpu {
             width: version.width,
             height: version.height,
             change: None,
-            buffer: if version.is_cpu_empty() {
+            buffer: if version.is_host_empty() {
                 self.allocate(image_bytes(version.width, version.height))?
             } else {
                 self.upload(&resource_bytes(version))?
@@ -312,11 +303,12 @@ impl Gpu {
                 inputs[0] = a.buffer;
                 (a.width, a.height)
             }
-            Node::Over { bottom, top } => {
+            Node::Over { bottom, top, mode } => {
                 let a = self.lower_image(bottom, resources, overrides, dummy, memo)?;
                 let b = self.lower_image(top, resources, overrides, dummy, memo)?;
                 dirty = changed(&a, 0).zip(changed(&b, 1)).map(|(a, b)| a.union(b));
                 params.meta[0] = 2;
+                params.meta[3] = u32::from(*mode == crate::graph::BlendMode::Add);
                 params.sizes = [a.width, a.height, b.width, b.height];
                 dependencies = vec![a.buffer.clone(), b.buffer.clone()];
                 inputs = [a.buffer, b.buffer, dummy.clone()];
@@ -569,7 +561,13 @@ impl Gpu {
 
 fn stamp_params(width: u32, height: u32, stamp: &Stamp, position: Point) -> Params {
     Params {
-        meta: [5, width, height, u32::from(stamp.canvas_sampling)],
+        meta: [
+            5,
+            width,
+            height,
+            u32::from(stamp.canvas_sampling)
+                | (u32::from(stamp.mode == crate::graph::BlendMode::Normal) << 2),
+        ],
         brush: [position[0], position[1], stamp.radius, stamp.amount],
         extra: [
             stamp.offset[0],

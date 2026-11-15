@@ -1,0 +1,146 @@
+{
+  "observed_at": "2026-11-08T18:39:49+08:00",
+  "baseline_commit": "f70dae1",
+  "design_sha256": "058407f5827da7c7c9edcfaa275f6acd73a6e7a96447ab166df8e8554ccd7fda",
+  "scope": "一次性纯 Python 标量图像语义模型；手写预期检查 IR 设计规则，不是实现测试或 Vulkan 验收。模型未保留为永久测试。",
+  "checks": [
+    {
+      "case": "ROI uses absolute coordinate and preserves outside",
+      "result": "passed",
+      "expected": [
+        10,
+        20,
+        30,
+        40,
+        101,
+        60
+      ]
+    },
+    {
+      "case": "fresh ROI zero defines every outside pixel",
+      "result": "passed",
+      "expected": [
+        0,
+        0,
+        0,
+        0,
+        101,
+        0
+      ]
+    },
+    {
+      "case": "empty ROI preserves old content",
+      "result": "passed",
+      "expected": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60
+      ]
+    },
+    {
+      "case": "old value survives new result",
+      "result": "passed",
+      "expected": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60
+      ]
+    },
+    {
+      "case": "arbitrary read sees immutable input, not in-place writes",
+      "result": "passed",
+      "expected": [
+        3,
+        3
+      ]
+    },
+    {
+      "case": "same dab freezes source and sequences destination",
+      "result": "passed",
+      "expected": [
+        6
+      ]
+    },
+    {
+      "case": "next dab observes new target",
+      "result": "passed",
+      "expected": [
+        18
+      ]
+    },
+    {
+      "case": "all chunk boundaries, including mid-dab, retain frozen sources",
+      "result": "passed",
+      "expected": [
+        18
+      ]
+    },
+    {
+      "case": "half rounding at each stamp",
+      "result": "passed",
+      "expected": 1.0
+    },
+    {
+      "case": "delaying rounding changes semantics",
+      "result": "passed",
+      "expected": 1.0009765625
+    },
+    {
+      "case": "explicit draft extent zero-extends source",
+      "result": "passed",
+      "expected": [
+        7,
+        0,
+        0
+      ]
+    },
+    {
+      "case": "private candidate failure leaves published version",
+      "result": "passed",
+      "expected": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60
+      ]
+    },
+    {
+      "case": "readback captures explicit old version",
+      "result": "passed",
+      "expected": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60
+      ]
+    },
+    {
+      "case": "invalid region rejected",
+      "result": "passed"
+    },
+    {
+      "case": "mismatched preserve rejected",
+      "result": "passed"
+    }
+  ],
+  "not_executed": [
+    "真实 IR Builder 尚未实现",
+    "SPIR-V ABI 注册及 Vulkan lowering",
+    "queue/barrier/fence 和设备丢失",
+    "真实窗口呈现及性能"
+  ],
+  "final_design_sha256": "5d42698ca96e84dbd5966f7c8867cc4256cf2d2ca2ee1bdacc9ae80b370de390",
+  "final_review": "模型检查后补全 Builder 校验顺序、完整 Over 程序、Float64 能力检查与 present 消费者颜色契约；计算规则不变。",
+  "superseded_by": "docs/abstraction-layers.md and revised docs/gpu-ir.md",
+  "applicability": "仅保留旧不可变值草案的历史模型记录；不验证当前可变资源操作 IR。"
+}

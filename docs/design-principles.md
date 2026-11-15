@@ -1,0 +1,245 @@
+# 用户设计决定与设计倾向
+
+整理日期：2026-11-15。来源：本项目对话中的用户修正。
+这是后续组件设计的约束记录。Lua 实现契约见 [Lua API](lua-api.md)；下面保留用户决定及决定当时的未定细节。具体分层协议见
+[抽象层清单](abstraction-layers.md)与 [GPU IR](gpu-ir.md)。
+
+## 已明确的决定
+
+### 1. 概念放在拥有它的层，调用时机不下沉成底层语义
+
+用户明确：IR 没有“每笔开始”“每个 dab”的概念，这些是上层调用它的时机。
+IR 也不拥有读快照、当前绘画状态等概念；它提供带 region 的复制和渲染操作。
+Lua / render graph 可以有笔触、dab 和相关状态。下层只接收已经解析的资源操作。
+
+后续实现：需要快照时，上层安排资源与复制；需要历史或取消时，上层管理保留内容和绑定。
+不要在 GPU IR 中添加 Stroke、Dab、Snapshot 等业务指令，也不要用隐式不可变版本代替显式复制。
+
+### 2. 区分 render graph 与 resource rely graph
+
+Render graph 描述一些资源如何渲染出另一份资源，拥有完整节点更新链。
+它处理完整图像，不区分连续存储或 tile。屏幕图长期存在，每笔可以建立临时编辑子图。
+
+Resource rely graph 描述跨 render graph 的资源依赖。例如屏幕图以 A/B/C 生成 W，
+编辑 B 的临时图使用 D/E，则依赖为：
+
+```text
+W → A
+  → B → D
+      → E
+  → C
+```
+
+后续实现：把算法节点与资源依赖分别建模；资源依赖用于失效传播和调度，节点图负责具体计算。
+
+### 3. 通用 render function，提供 doc / stroke 两级 overwrite
+
+用户要求一个通用 render function 类型，由用户提供 doc 级、stroke 级 overwrite，
+减少 Lua 中层层嵌套的函数定义。
+
+后续实现：使用可平铺、可复用的函数表达图构造逻辑，通过作用域上下文提供差异。
+`RenderFunction(ctx) → RenderGraph` 是当前讨论中的概念签名；完整字段、返回值和安装语法尚未定稿。
+不要把助手示例中的具体 `overwrite = {doc=..., stroke=...}` 表结构当成已确认 API。
+
+### 4. doc 的最终编辑目标可以显式设置，或交给 GUI
+
+最新用户修正：DocContext 也提供 set_target；需要用户选择时，脚本设置 GUI_SELECT。
+这替代此前“doc target 只能由 Rust 选择、脚本只读”的理解。
+
+- doc.set_target(B)：显式指定最终编辑资源 B。
+- doc.set_target(GUI_SELECT)：由 Rust GUI 的 resource 表解析最终编辑资源。
+- stroke.set_target(D)：绑定本次工具操作的资源，例如临时 D。
+
+显式指定与 GUI 选择是两个可选来源。进入 stroke 时使用已经解析的最终目标；
+GUI_SELECT 不作为资源传给图节点或 GPU IR。同一个 stroke function 仍可用于不同最终目标。
+
+### 5. 提供真实的临时 resource，不预先收窄为固定 Pigment 流程
+
+用户指出：所需能力是 stroke 级临时 resource，并能指定它作为操作目标。
+此前把 D 变成 Rust 预设的 `paint` 输入，再由固定 `pigment(D,color,opacity)` 解释，丢失了表达能力。
+
+后续实现：脚本能创建真实资源并将其放入自定义编辑图；资源数量、用途和数据解释由图及工具决定。
+颜色、覆盖率、量累积等算法可以组合使用，不作为通用临时资源的内置含义。
+这条决定不等于要求立即删除当前实现中的同名算子，而是规定新接口不能被该专用流程限制。
+
+### 6. 通用 resource 创建与作用域内目标绑定分开
+
+用户给出的接口形式：
+
+```lua
+local D = ctx:resource {
+    size = ctx.target_size,
+    initial = "clear",
+}
+ctx.set_target(D)
+```
+
+创建接口只描述资源本身。目标身份通过上下文操作建立，不写入
+`resource { paint_target = true }` 这样的通用资源签名。
+
+后续实现：保留“创建对象”和“在当前操作中赋予角色”的分离。
+stroke 临时资源的生命周期由所属作用域管理，不通过 paint 专用字段定义。
+上面的冒号/点号沿用用户示例；最终 Lua 绑定实现时需明确调用约定。
+
+### 7. 工具不全是 paint
+
+用户明确：不是所有工具都是 paint。
+
+后续实现：工具目标与资源接口使用通用语义；stamp、dab、颜料累积属于绘画工具的能力。
+不要要求所有工具都生成 stamp 或采用颜料模型。当前 stroke 上下文可以提供 set_target；
+其他工具是否复用该上下文、是否需要另一种交互作用域，留待工具组件设计。
+
+### 8. 通过具体公共逻辑整理组件
+
+用户要求主动提出组件间可抽取的逻辑并解释收益；先提交基线，再逐组件整理并拆分 crate。
+后续设计需给出具体的数据、操作及上下层调用例子，检查语义闭环，而不只列“暴露/隐藏”原则。
+基线提交为 `f70dae1`；crate 拆分已获得这轮整理任务的授权。
+
+### 9. dab overwrite 使用不同的函数类型
+
+用户新增 dab 级 overwrite，其输入是本次 dab 的 input，返回 draw_stamp 等绘制操作的列表。
+doc/stroke 两级继续共用 render function；dab 不被强行套入同一构图函数类型。
+
+概念签名：
+
+```text
+doc / stroke: RenderFunction(Context) → RenderGraph
+dab:          DabFunction(DabInput) → [DrawOperation]
+```
+
+用户示例按 Lua table 调用形式整理如下，具体注册语法尚未确定：
+
+```lua
+local function on_dab(input)
+    return {
+        draw_stamp {
+            pos = input.pos,
+            image = round_tip,
+            scale = 1,
+            render_ctx = render_ctx {
+                mode = normal,
+                opacity = 1,
+            },
+        },
+    }
+end
+```
+
+draw_stamp 构造供本次返回的绘制操作描述，实际执行由上层接收列表后组织。
+操作目标沿用 stroke 上下文的 set_target 绑定；该例没有重新选择最终编辑资源。
+列表中操作按顺序应用；同次 dab 的源读取时机、反馈隔离和失败处理仍需上层执行契约明确。
+
+### 10. 共享 render context，保留 draw_stamp 与 over 的独立操作
+
+用户明确：draw_stamp 复用 render context，但不复用 over；两者即使表达相同合成效果，
+其实现也可能采用不同优化，当前不把识别与转换责任压给优化层。
+
+后续实现：共享 mode、opacity 等渲染语义及必要的公共计算；保留 stamp 的局部绘制入口与
+图像合成节点入口。不要先把 stamp 展开成整图 over，再要求优化器恢复局部写入。
+也不要把“减少重复”理解为所有功能都必须通过同一个高层操作实现。
+
+这里区分两种上下文：
+
+- doc/stroke 的作用域上下文 ctx：提供资源创建、目标绑定等能力。
+- 操作使用的 render context（示例 render_ctx）：携带 mode、opacity 等渲染配置，可被不同操作复用。
+
+本次没有确定二者的具体 Rust 类型或继承关系；文档按职责区分，避免同名导致混用。
+本例 opacity 属于这次 draw_stamp 的渲染配置，不自动变成整笔最终合成的不透明度。
+
+### 11. doc / stroke 分别携带 tool 和 target
+
+用户明确两个作用域都提供 tool、target 信息，tool 连接到下一层函数：
+
+| 作用域 | tool | target |
+| --- | --- | --- |
+| doc | stroke level function，或显式 GUI_SELECT | Resource 或 GUI_SELECT；通过 doc.set_target 设置 |
+| stroke | on_dab function | 本次操作绑定的资源，例如通过 ctx.set_target(D) 选定的临时 D |
+
+这给出了函数关联关系：doc.tool 选择构造临时编辑图的函数，stroke.tool 选择产生逐 dab 操作的函数。
+函数可在 Lua 中平铺定义，再建立关联；不需要通过嵌套定义捕获下一层函数。
+tool/target 属于作用域信息，不加入通用 resource 的创建参数，也不进入 GPU IR。
+精确的字段访问与设置语法仍未定稿，不能从概念表推导出已确认的 set_tool API。
+
+### 12. doc.tool 支持显式 GUI_SELECT
+
+GUI_SELECT 表示把 doc.tool 的具体选择交给 GUI，解析结果是 stroke level function。
+它是选择方式，不是一个可调用的 stroke function，也不作为 GPU 操作。
+用户明确 GUI 尚未设计完成，对应 resource 表，而非直接在画布上选择。
+后续例子应从 resource 表中的选择状态描述交互，不默认使用画布命中来选资源/工具。
+
+resource 表项怎样关联到 stroke function、tool 与 target 的选择是否联动、没有选择时如何处理，
+仍待 GUI 设计明确。后续用户又确认 doc.target 也支持 GUI_SELECT。stroke.tool / stroke.target 暂未扩展该选择方式。
+
+### 13. 顺序合成接口替代层层嵌套的 over 写法
+
+用户要求：
+
+```text
+Image = ImageGraph | Resource
+series_render([(Image, RenderContext)]) → ImageGraph
+series_render_up2down([(Image, RenderContext)]) → ImageGraph
+```
+
+列表每项同时携带图像与本项的 render context，允许 Resource 与 ImageGraph 混排。
+采用与 up2down 相对的顺序约定：series_render 从下到上；series_render_up2down 从上到下。
+两个函数的关系为：
+
+```text
+series_render_up2down(entries) = series_render(reverse(entries))
+```
+
+反转的是完整的 (Image, render_ctx) 对，配置始终跟随对应图像。
+这定义同一视觉叠放结果，不表示逆向执行混合公式，也不改变各图像自身的图结构。
+嵌套 ImageGraph 作为完整输入处理，不能展平后改变组级 opacity 等语义。
+
+Lua 表形式的示例：
+
+```lua
+local function render_doc(ctx)
+    ctx.set_target(GUI_SELECT) -- 也可以显式指定 B
+    ctx.set_tool(GUI_SELECT)   -- 也可以指定 stroke function
+
+    return series_render {
+        { A, render_ctx { mode = normal, opacity = 1 } },
+        { B, render_ctx { mode = normal, opacity = 1 } },
+        { C, render_ctx { mode = normal, opacity = 0.5 } },
+    }
+end
+```
+
+同一结果的 up2down 列表为 C、B、A，且 C 的 opacity 仍为 0.5。
+该接口是面向脚本的顺序合成表达；draw_stamp 继续保留独立入口，复用 render context。
+输出画布边界、初始底图、空列表行为和首项 context 的精确应用规则留待合成契约确定，
+不能直接沿用旧 over 的 bottom 尺寸规则而让两种列表方向产生不同边界。
+
+## 从这些修正提炼的设计倾向
+
+以下是对上述决定的归纳，用来指导设计，不额外规定尚未讨论的 API：
+
+- 通用对象保持简单，角色和生命周期由使用它的上下文赋予。
+- 显式绑定与 GUI 选择通过上下文统一表达；GUI_SELECT 委托交互层解析，不让图节点处理 GUI 状态。
+- 可组合的资源和图优先于某种预设绘画流程。
+- 底层提供明确操作，上层组合出快照、历史、笔触等策略。
+- 相同职责使用同一函数类型（doc/stroke）；不同职责保留不同类型（dab 返回绘制操作列表）。
+- 共享配置与语义，同时允许独立的执行入口，保留直接优化局部操作的空间。
+- 设计要从完整例子检查数据来源、目标绑定和生命周期，及时修正放错层的概念。
+
+## 尚未决定的接口细节
+
+- doc/stroke/dab overwrite 的注册、缺省行为、组合顺序及重载规则；doc.tool 与 stroke.tool 已确定下一层函数类型。
+- resource 表到 stroke function 的关联、GUI_SELECT 的解析时机与未选择行为、工具/目标选择是否联动。
+- dab input 的完整字段、绘制操作集合、源读取时机与执行失败契约。
+- render context 的完整字段、默认值与各操作的具体数值契约。
+- render function 的精确参数/返回类型，以及参数更新是否需要重建图。
+- set_target 是否允许一作用域内多次调用、是否支持多个目标，以及目标映射规则。
+- 非绘画工具的交互作用域与输入契约。
+- series_render 的输出边界、初始底图、空列表与首项 context 语义。
+
+这些问题后续按组件设计，不把此前助手提出的具体方案自动升级为用户决定。
+
+### 14. 单一 Vulkan 执行实现，测试体系单独设计
+
+用户明确要求删除所有 CPU 执行器代码；后续由用户另行构造测试系统。
+不维护一份 CPU 渲染参考实现，也不将同一作者编写的双实现输出一致作为正确性依据。
+本轮新增的 Lua 契约测试已撤回；组件实现期间不顺带扩张永久测试集。
+主机像素数据只用于资源初始化、上传、读回和文件 I/O，不执行图像图或笔触计算。

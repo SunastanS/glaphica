@@ -1,0 +1,79 @@
+{
+  "captured_at": "2026-11-15T15:56:50+08:00",
+  "base_commit": "f70dae1",
+  "source_manifest_sha256": "0d8c6c349c31b41753f92409e76f5bab1f92fde9b9e84d32db1f38266926989e",
+  "source_files": {
+    "glaphica/Cargo.toml": "b7437663326e8dbf6b90d3d42d7d4cfaa8befc58c91097cbdc0a10c44f474ea0",
+    "glaphica/examples/airbrush.lua": "3d05fc33ca7ad41f89b08efbb31c485087668ba1af87d2b5012e9cd8ab1d9649",
+    "glaphica/examples/eraser.lua": "8c57fac1a705955229ffe68b4a18a98d061c770d0f1b975baa323c819bfc257e",
+    "glaphica/examples/feedback.lua": "4fbb53940d0b9a0290ace8f0693b1f429d64e55d6d2b7be84fa731ba8f3f53f7",
+    "glaphica/examples/flat.lua": "59e88e0445e15c53b1b7196b88725a3d78b984a3cc7db5c1dc180f6d5b3c589c",
+    "glaphica/examples/logic.lua": "1e5d9e105d775362f22b7a73ed21b670c242e39088d4ef1cbc575eef61f02751",
+    "glaphica/examples/painting.lua": "96a44c9a042a64be8b6a358b7badc456fe631d487b2c8dcd670efcfc03c56bf8",
+    "glaphica/examples/scatter.lua": "9a73aa296f8ce01c771b4177694c96a740eab5a44a7f27521010377f405983b4",
+    "glaphica/examples/smudge.lua": "649b70676f1f08f991b690683312f8dc65f82701450e01dc5e5166bfc6d5d711",
+    "glaphica/src/display.rs": "7bbf5f63910e25835fd72468d475adad17889eb8bf4bf1238c16b4ca268da8b1",
+    "glaphica/src/image_file.rs": "c29e47653650202e4b2f821cf4bca7a8ccc674ddaeeb6edf4393edc136fdff3d",
+    "glaphica/src/lib.rs": "247315176febd3c999f2751fadfb8ed7e6328406838af56772807b1e016f3855",
+    "glaphica/src/live_reload_tests.rs": "8332006c5c7310cdead681c172ac722bb2bbe17991f28774fc51459c53653e65",
+    "glaphica/src/main.rs": "263c52a42be3eb27606748195431c56fcbc6b74b06995539616686b8cd8b14ee",
+    "glaphica/src/renderer.rs": "6d4d8af39550e5814aa16ecd6909a9f275c4704b5a7828e8925f4b335ea75050",
+    "glaphica/src/shaders/display.comp": "4ce0907dc4b15f5c05c746d171926d5e08ae2e45a2ccb97d44fd34347a73eeb1",
+    "glaphica/src/shaders/display.comp.spv": "5bea947416e08832545946b94d862287f9a29273e2cc3bc1a9291bcdf78a024c",
+    "glaphica/src/workspace.rs": "2dbbba1629213f7811add36ce9df772308a9c7c4ecd5a2a5b75c006afe12669c",
+    "glaphica/tests/brush_contracts.rs": "64df34119dbba8c713bba9656cf2d86329f04de6dacf053bcd8d693fe41b6a34",
+    "glaphica/tests/gpu.rs": "5bde29dafedccc93fc45f9518eb5511cc924fb5858b0de2ac18f83124ca8ff39",
+    "glaphica/tests/gpu_resident.rs": "fa396e6b28d75ceac7a98838e99365251e54e4a68d4200c8d6342e8f1af8cefa",
+    "glaphica/tests/mapping.rs": "57bce70a81356437ed70997edd799a058625decb3f51a83f74e0d7e8b80697cc",
+    "glaphica/tests/resource_catalog.rs": "f96bce0123412c524580daa3a1c7da82b30435be6526128888a59aad7ef02823",
+    "glaphica/tests/semantics.rs": "0a2c157ec100dac075a353ad097bf81171fffbdc1c8c11b8aaa184bf6572b275",
+    "glaphica/tests/workspace.rs": "9b30015c5d19e65eda1996191df9637b47ab4e46144548fb68378a8d737bd0bf",
+    "glaphica-lua/Cargo.toml": "f0c7ba26d3dd30e8b51e29ebae1c905eea10552553a21d380b471efa27bfdade",
+    "glaphica-lua/src/lib.rs": "104d7beb5e7596f7629d124a137c5420a1d6cf6f0b45865ae7c84f5c72dde883",
+    "glaphica-render/Cargo.toml": "50f30e6ab64a51e7224d8053bb001f37c9142cc1089e5817c41bd8ac1ec6daef",
+    "glaphica-render/src/geometry.rs": "b77b4ccb1cb679efea488bc3768976874b407c4dfb2aa76a506319c85d9193cf",
+    "glaphica-render/src/gpu.rs": "fc59f98f8a8eb61cb06c3d02915dc969f4206cf62083ac83a0ae9f1eccb628ce",
+    "glaphica-render/src/gpu_graph.rs": "68ef17df06c1ed708ec3161d908d3bd6f9da84083079953ae294606a3ec67215",
+    "glaphica-render/src/graph.rs": "b45cbad9de3df8946881fdaece8aaffd83f2472eca3cc1f74595596144aecbcf",
+    "glaphica-render/src/lib.rs": "60cdb0a05e12a0110797e35d6446f78431e85b0f3fcde3e5039f1d2c620eb6ea",
+    "glaphica-render/src/shaders/image.comp": "6468ae2811ef45f9e498228383ddfed727092f283728de318201c456069b14b0",
+    "glaphica-render/src/shaders/image.comp.spv": "5309d9085d85c88c99b06c4c89142bc4b5e7e304a95d440aa7d385c5dce72b0e",
+    "glaphica-render/src/storage.rs": "3a12d6ce82fc8c6e41265c9e32e506b9abf1722b322a99d1a72118b53e594ddc",
+    "glaphica-render/src/stroke.rs": "352f8c9e1a71748af59499e4cb740ccd5f135f4cef0e988851d7397497230fdd",
+    "Cargo.toml": "38dfebfb3e2a4d9a0248cd532221b988bf81dfd0720b68fcf601217d7cc60423"
+  },
+  "code_lines": {
+    "languages": [
+      "Rust",
+      "Lua",
+      "GLSL"
+    ],
+    "includes_tests": true,
+    "before": 10556,
+    "after": 10320,
+    "delta": -236
+  },
+  "results": {
+    "cpu": "passed",
+    "gpu_validation": "passed",
+    "window_smoke": "passed; initial frame, paint update, resize; 0 readback bytes",
+    "examples": "8 scripts executed; output differences recorded only, not correctness acceptance; GPU had 0 readback bytes before explicit inspection",
+    "scope": "doc resource descriptor, second occurrence, mapping, invalid tool-table atomicity passed"
+  },
+  "logs": [
+    "cpu.log",
+    "gpu.log",
+    "examples.log",
+    "scope.log",
+    "window.log"
+  ],
+  "limitations": [
+    "GPU IR and independent resource rely graph remain design work.",
+    "GUI_SELECT host binding exists; resource-table GUI is not implemented.",
+    "Window smoke is not real pointer/keyboard event E2E.",
+    "Example/scope temporary drivers were removed; final cleanup changed binding implementation but kept their contracts.",
+    "No new benchmark or latency measurements.",
+    "The duplicate Rust CPU renderer is still present. A single Vulkan execution implementation is proposed, not implemented."
+  ],
+  "evidence_boundary": "CPU renderer, GPU renderer and current numerical expectations were maintained by the same author. CPU/GPU equality is not correctness evidence; numerical expectations need review."
+}

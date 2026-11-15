@@ -1,3 +1,5 @@
+use glaphica::workspace::Workspace;
+use glaphica_lua::Document;
 use std::{
     fs,
     path::PathBuf,
@@ -8,12 +10,10 @@ use std::{
 };
 
 use exr::{compression::Compression, meta::MetaData, prelude::SampleType};
-use glaphica::{
+use glaphica_render::{
     graph,
-    script::Document,
     storage::{Color, Raster},
     stroke::{BrushInput, Engine},
-    workspace::Workspace,
 };
 
 const RED: Color = [1.0, 0.0, 0.0, 1.0];
@@ -45,12 +45,8 @@ impl Drop for Directory {
     }
 }
 
-fn engine(gpu: bool) -> Engine {
-    let mut engine = Engine::default();
-    if gpu {
-        engine.enable_gpu().unwrap();
-    }
-    engine
+fn engine() -> Engine {
+    Engine::new().unwrap()
 }
 
 fn source(path: &str, color: Color) -> String {
@@ -60,18 +56,21 @@ fn source(path: &str, color: Color) -> String {
 local canvas = resource("{path}", 4, 2)
 local left = mesh(canvas, quad(4,2,{{{{0,0}},{{4,0}},{{4,2}},{{0,2}}}}), 10,2)
 local right = mesh(canvas, quad(4,2,{{{{6,0}},{{10,0}},{{10,2}},{{6,2}}}}), 10,2)
-return {{
-    image = over(solid(10,2,{{0.25,0.25,0.25,1}}), over(left, right)),
-    edit = {{resource=canvas, path={{2,1,1}}}},
-    on_stroke = function(ctx)
-        local paint = ctx.temporary()
-        local draw = ctx.stamp{{target=paint,image=solid(1,1,{{{r},{g},{b},{a}}}),radius=0.5}}
-        return {{
-            draft=over(ctx.original,paint),
-            program={{spacing=1,on_dab=function(input) draw{{amount=input.amount}} end}},
-        }}
-    end,
-}}
+local rc = render_ctx {{mode=normal,opacity=1}}
+local function stroke(ctx)
+    local paint = ctx:resource {{size=ctx.target_size,initial="clear"}}
+    ctx.set_target(paint)
+    ctx.set_tool(function(input)
+        return {{draw_stamp {{pos=input.pos,image=solid(1,1,{{{r},{g},{b},{a}}}),scale=0.5,render_ctx=rc}}}}
+    end)
+    ctx.spacing=1
+    return series_render {{{{ctx.original,rc}},{{paint,rc}}}}
+end
+return function(ctx)
+    ctx.set_target(canvas)
+    ctx.set_tool(stroke)
+    return series_render {{{{solid(10,2,{{0.25,0.25,0.25,1}}),rc}},{{left,rc}},{{right,rc}}}}
+end
 "#
     )
 }
@@ -95,11 +94,13 @@ fn paint(engine: &mut Engine, document: &Document, x: f32) {
 }
 
 fn pixels(engine: &Engine, document: &Document) -> Raster {
-    let frame = engine.render(&graph::resource(document.target)).unwrap();
+    let frame = engine
+        .render(&graph::resource(document.target.unwrap()))
+        .unwrap();
     engine.read_frame(&frame).unwrap()
 }
 
-fn raw_round_trip(gpu: bool) {
+fn raw_round_trip() {
     let directory = Directory::new();
     let script = source("images/ink.exr", RED);
     fs::write(directory.0.join("glaphica.lua"), &script).unwrap();
@@ -117,12 +118,12 @@ fn raw_round_trip(gpu: bool) {
             BLUE,
         ],
     };
-    let mut initial = Engine::default();
+    let mut initial = Engine::new().unwrap();
     let mut workspace = directory.workspace();
     let document = load(&mut workspace, &mut initial, &script);
     initial
         .resources
-        .publish(document.target, Arc::new(expected.to_version()))
+        .publish(document.target.unwrap(), Arc::new(expected.to_version()))
         .unwrap();
     assert_eq!(workspace.save(&initial).unwrap(), 1);
     assert_eq!(fs::read_dir(directory.0.join("images")).unwrap().count(), 1);
@@ -141,16 +142,17 @@ fn raw_round_trip(gpu: bool) {
         Compression::ZIP1 | Compression::ZIP16
     ));
 
-    let mut reopened = engine(gpu);
+    let mut reopened = engine();
     let mut workspace = directory.workspace();
     let document = load(&mut workspace, &mut reopened, &script);
     assert!(!workspace.is_dirty(&reopened.resources));
-    if let Some(stats) = reopened.gpu_stats() {
+    {
+        let stats = reopened.gpu_stats();
         assert_eq!(stats.readback_bytes, 0);
         assert!(
             reopened
                 .resources
-                .get(document.target)
+                .get(document.target.unwrap())
                 .unwrap()
                 .gpu_image()
                 .is_some()
@@ -160,20 +162,15 @@ fn raw_round_trip(gpu: bool) {
 }
 
 #[test]
-fn exr_retains_raw_half_channels_and_shared_instances_save_one_resource() {
-    raw_round_trip(false);
-}
-
-#[test]
 #[ignore = "requires Vulkan"]
 fn gpu_reopens_raw_half_channels_without_downloading_or_baking_display_instances() {
-    raw_round_trip(true);
+    raw_round_trip();
 }
 
-fn reload_and_retry(gpu: bool) {
+fn reload_and_retry() {
     let directory = Directory::new();
     let mut workspace = directory.workspace();
-    let mut engine = engine(gpu);
+    let mut engine = engine();
     let document = load(&mut workspace, &mut engine, &source("images/ink.exr", RED));
     paint(&mut engine, &document, 0.5);
     assert_eq!(workspace.save(&engine).unwrap(), 1);
@@ -222,7 +219,7 @@ fn reload_and_retry(gpu: bool) {
     assert!(!workspace.is_dirty(&engine.resources));
     assert_eq!(fs::read_dir(directory.0.join("images")).unwrap().count(), 2);
 
-    let mut reopened = Engine::default();
+    let mut reopened = Engine::new().unwrap();
     let mut workspace = directory.workspace();
     let document = load(
         &mut workspace,
@@ -244,27 +241,23 @@ fn reload_and_retry(gpu: bool) {
 }
 
 #[test]
-fn reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable() {
-    reload_and_retry(false);
-}
-
-#[test]
 #[ignore = "requires Vulkan"]
 fn gpu_reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable() {
-    reload_and_retry(true);
+    reload_and_retry();
 }
 
-fn saving_and_history(gpu: bool) {
+fn saving_and_history() {
     let directory = Directory::new();
     let mut workspace = directory.workspace();
-    let mut engine = engine(gpu);
+    let mut engine = engine();
     let document = load(&mut workspace, &mut engine, &source("images/ink.exr", RED));
     assert!(
         workspace.is_dirty(&engine.resources),
         "new transparent resources must be persisted"
     );
     paint(&mut engine, &document, 0.5);
-    if let Some(stats) = engine.gpu_stats() {
+    {
+        let stats = engine.gpu_stats();
         assert_eq!(stats.readback_bytes, 0);
     }
     assert_eq!(workspace.save(&engine).unwrap(), 1);
@@ -275,7 +268,8 @@ fn saving_and_history(gpu: bool) {
     assert!(engine.redo().unwrap());
     assert!(!workspace.is_dirty(&engine.resources));
     assert_eq!(workspace.save(&engine).unwrap(), 0);
-    if let Some(stats) = engine.gpu_stats() {
+    {
+        let stats = engine.gpu_stats();
         assert_eq!(
             stats.readback_bytes,
             4 * 2 * 16,
@@ -287,7 +281,7 @@ fn saving_and_history(gpu: bool) {
     assert!(engine.redo().unwrap());
     assert!(workspace.is_dirty(&engine.resources));
     assert_eq!(workspace.save(&engine).unwrap(), 1);
-    let mut reopened = Engine::default();
+    let mut reopened = Engine::new().unwrap();
     let mut workspace = directory.workspace();
     let document = load(
         &mut workspace,
@@ -302,12 +296,7 @@ fn saving_and_history(gpu: bool) {
 }
 
 #[test]
-fn saved_version_identity_tracks_undo_and_redo() {
-    saving_and_history(false);
-}
-
-#[test]
 #[ignore = "requires Vulkan"]
 fn only_explicit_dirty_saves_download_raw_resources() {
-    saving_and_history(true);
+    saving_and_history();
 }
