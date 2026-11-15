@@ -13,6 +13,7 @@ fn inputs(points: &[[f32; 2]]) -> Vec<BrushInput> {
         .map(|&position| BrushInput {
             position,
             amount: 1.0,
+            ..BrushInput::default()
         })
         .collect()
 }

@@ -21,10 +21,13 @@ use glaphica_render::{
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event::{
+        ButtonSource, DeviceId, ElementState, MouseButton, MouseScrollDelta, PointerKind,
+        PointerSource, TabletToolButton, WindowEvent,
+    },
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, run_on_demand::EventLoopExtRunOnDemand},
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
-    window::{Window, WindowId},
+    window::{WindowAttributes, WindowId},
 };
 
 use display::View;
@@ -106,7 +109,7 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         match argument.as_str() {
-            "--workspace" => {
+            "--workspace" if options.workspace.is_none() => {
                 options.workspace = Some(args.next().ok_or("--workspace needs a directory")?.into())
             }
             "--script" => {
@@ -125,13 +128,16 @@ fn main() -> Result<()> {
             "--smoke-test" => options.smoke = true,
             "--help" | "-h" => {
                 println!(
-                    "Glaphica [--workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
+                    "Glaphica [directory | --workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
                     Drag: paint | Middle drag: pan | Wheel: zoom | F: fit\n\
                     Esc: cancel | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: history\n\
                     1-4: color | [ ]: radius | R: retry Lua | L: list resources | Ctrl+S: save resources | S: export glaphica-export.ppm\n\
-                    GUI watches glaphica.lua in the workspace (current directory by default). Save Lua to update."
+                    Opens scripts/main.lua in the workspace (current directory by default). Empty directories are initialized."
                 );
                 return Ok(());
+            }
+            _ if !argument.starts_with('-') && options.workspace.is_none() => {
+                options.workspace = Some(argument.into());
             }
             _ => return Err(format!("unknown argument: {argument}").into()),
         }
@@ -142,13 +148,8 @@ fn main() -> Result<()> {
     if options.workspace.is_some() && options.script.is_some() {
         return Err("choose --workspace or --script, not both".into());
     }
-    if options.save
-        && (options.output.is_none() || (options.workspace.is_none() && options.script.is_none()))
-    {
-        return Err(
-            "--save requires --headless and either --workspace or --script; use Ctrl+S in the GUI"
-                .into(),
-        );
+    if options.save && options.output.is_none() {
+        return Err("--save requires --headless; use Ctrl+S in the GUI".into());
     }
     let mut app = App::new(&options)?;
     if options.demo && !options.smoke {
@@ -167,7 +168,7 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    EventLoop::new()?.run_app(&mut app)?;
+    EventLoop::new()?.run_app_on_demand(&mut app)?;
     if options.stats {
         eprintln!("GPU stats: {:?}", app.engine.gpu_stats());
     }
@@ -220,6 +221,7 @@ fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), Str
                             * height,
                     ],
                     amount: 1.0,
+                    ..BrushInput::default()
                 }
             })
             .collect();
@@ -250,6 +252,9 @@ struct App {
     view: View,
     renderer: Option<Renderer>,
     cursor: Point,
+    pressure: Option<f32>,
+    pointer: Option<(Option<DeviceId>, PointerKind)>,
+    previous_sample: Option<(Instant, Option<f32>)>,
     modifiers: ModifiersState,
     left: bool,
     middle: bool,
@@ -270,60 +275,42 @@ struct App {
 
 impl App {
     fn new(options: &Options) -> Result<Self> {
-        let path = options
-            .workspace
-            .as_ref()
-            .map(|root| root.join("glaphica.lua"))
-            .or_else(|| options.script.clone())
-            .or_else(|| {
-                options
-                    .output
-                    .is_none()
-                    .then(|| PathBuf::from("glaphica.lua"))
-            });
-        let path = path
-            .map(|path| std::env::current_dir().map(|cwd| cwd.join(path)))
-            .transpose()?;
-        if options.workspace.is_some() || (options.output.is_none() && options.script.is_none()) {
-            let path = path.as_ref().unwrap();
-            std::fs::create_dir_all(path.parent().unwrap())?;
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
-            {
-                Ok(mut file) => {
-                    file.write_all(DEFAULT_SCRIPT.as_bytes())?;
-                    eprintln!("Created {}", path.display());
+        let (root, path) = if let Some(path) = &options.script {
+            let path = std::env::current_dir()?.join(path);
+            (path.parent().unwrap().to_owned(), path)
+        } else {
+            let root = options
+                .workspace
+                .clone()
+                .unwrap_or(std::env::current_dir()?);
+            std::fs::create_dir_all(&root)?;
+            let root = root.canonicalize()?;
+            let path = root.join("scripts/main.lua");
+            if !path.is_file() {
+                if std::fs::read_dir(&root)?.next().transpose()?.is_some() {
+                    return Err(format!(
+                        "workspace {} is not empty and has no scripts/main.lua entry",
+                        root.display()
+                    )
+                    .into());
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.into()),
+                std::fs::create_dir(root.join("scripts"))?;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)?;
+                file.write_all(DEFAULT_SCRIPT.as_bytes())?;
+                eprintln!("Created {}", path.display());
             }
-        }
-        let source = path
-            .as_ref()
-            .map(std::fs::read_to_string)
-            .transpose()?
-            .unwrap_or_else(|| DEFAULT_SCRIPT.into());
+            (root, path)
+        };
+        let source = std::fs::read_to_string(&path)?;
         let mut engine = Engine::new()?;
         eprintln!("Glaphica backend: {}", engine.backend_name());
-        let name = path
-            .as_ref()
-            .map(|path| path.to_string_lossy())
-            .unwrap_or("builtin.lua".into());
-        let mut workspace = path
-            .as_ref()
-            .map(|path| Workspace::new(path.parent().unwrap().to_owned()))
-            .transpose()?;
-        let (document, frame) = if let Some(workspace) = &mut workspace {
-            workspace.load(&mut engine, &source, &name)?
-        } else {
-            let document = Document::load(&source, &name, &mut engine.resources)?;
-            let frame = engine.render(&document.image)?;
-            (document, frame)
-        };
+        let mut workspace = Workspace::new(root)?;
+        let (document, frame) = workspace.load(&mut engine, &source, &path.to_string_lossy())?;
         let view = View::fit(1100, 800, frame.dimensions());
-        let script = path.filter(|_| options.output.is_none()).map(|path| {
+        let script = options.output.is_none().then(|| {
             eprintln!(
                 "Watching {} — save in an external editor to update the GUI",
                 path.display()
@@ -333,7 +320,7 @@ impl App {
         let app = Self {
             engine,
             document,
-            workspace,
+            workspace: Some(workspace),
             save_pending: false,
             script,
             script_status: "Watching · save to update".into(),
@@ -342,6 +329,9 @@ impl App {
             view,
             renderer: None,
             cursor: [0.0; 2],
+            pressure: None,
+            pointer: None,
+            previous_sample: None,
             modifiers: ModifiersState::empty(),
             left: false,
             middle: false,
@@ -441,6 +431,7 @@ impl App {
     fn break_input(&mut self) {
         self.engine.break_path();
         self.previous_document = None;
+        self.previous_sample = None;
         self.previous_resource = None;
     }
 
@@ -451,6 +442,7 @@ impl App {
     }
 
     fn reset_input(&mut self) {
+        self.pointer = None;
         self.break_input();
         self.started = None;
         self.timer = None;
@@ -479,6 +471,33 @@ impl App {
             return Ok(());
         }
         let point = self.view.document_point(self.cursor);
+        let now = Instant::now();
+        let pressure = self.pressure;
+        let previous_pressure = self.previous_sample.and_then(|(_, pressure)| pressure);
+        let speed = self.previous_sample.zip(self.previous_document).map_or(
+            0.0,
+            |((time, _), previous)| {
+                let dt = now.duration_since(time).as_secs_f64();
+                if dt == 0.0 {
+                    0.0
+                } else {
+                    (f64::from(point[0] - previous[0]).hypot(f64::from(point[1] - previous[1]))
+                        / dt) as f32
+                }
+            },
+        );
+        let sample = |position, t: f64| BrushInput {
+            position,
+            pressure: if t == 1.0 {
+                pressure
+            } else {
+                previous_pressure
+                    .zip(pressure)
+                    .map(|(a, b)| a + (b - a) * t as f32)
+            },
+            speed,
+            ..BrushInput::default()
+        };
         if !self.engine.is_active() {
             let Some(mapped) = self.document.mapping.map(point) else {
                 return Ok(());
@@ -495,22 +514,19 @@ impl App {
                 .active_interval()
                 .map(|_| Instant::now() + Duration::from_millis(16));
             self.tick_index = 0;
-            self.engine.feed_path(&[BrushInput {
-                position: mapped,
-                amount: 1.0,
-            }])?;
+            self.engine.feed_path(&[sample(mapped, 1.0)])?;
             self.previous_resource = Some(mapped);
             self.status = "Painting".into();
         } else {
             self.tick()?;
             let paths = self
                 .previous_document
-                .map(|previous| geometry::map_path(previous, point, &self.document.maps))
+                .map(|previous| geometry::map_path(previous, point, &self.document.maps, sample))
                 .unwrap_or_else(|| {
                     self.document
                         .mapping
                         .map(point)
-                        .map(|p| vec![vec![p]])
+                        .map(|p| vec![vec![sample(p, 1.0)]])
                         .unwrap_or_default()
                 });
             if paths.is_empty() {
@@ -519,21 +535,14 @@ impl App {
             }
             for (index, path) in paths.iter().enumerate() {
                 let reconnect = self.previous_resource.is_some_and(|previous| {
-                    (previous[0] - path[0][0]).abs() < 1e-4
-                        && (previous[1] - path[0][1]).abs() < 1e-4
+                    (previous[0] - path[0].position[0]).abs() < 1e-4
+                        && (previous[1] - path[0].position[1]).abs() < 1e-4
                 });
                 if index > 0 || !reconnect {
                     self.engine.break_path();
                 }
-                let inputs: Vec<_> = path
-                    .iter()
-                    .map(|&position| BrushInput {
-                        position,
-                        amount: 1.0,
-                    })
-                    .collect();
-                self.engine.feed_path(&inputs)?;
-                self.previous_resource = path.last().copied();
+                self.engine.feed_path(path)?;
+                self.previous_resource = path.last().map(|input| input.position);
             }
             match self.document.mapping.map(point) {
                 None => {
@@ -547,16 +556,14 @@ impl App {
                     });
                     if !same {
                         self.engine.break_path();
-                        self.engine.feed_path(&[BrushInput {
-                            position: mapped,
-                            amount: 1.0,
-                        }])?;
+                        self.engine.feed_path(&[sample(mapped, 1.0)])?;
                         self.previous_resource = Some(mapped);
                     }
                 }
             }
         }
         self.previous_document = Some(point);
+        self.previous_sample = Some((now, pressure));
         self.refresh()
     }
 
@@ -581,7 +588,7 @@ impl App {
         self.redraw();
     }
 
-    fn fatal(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
+    fn fatal(&mut self, event_loop: &dyn ActiveEventLoop, error: impl ToString) {
         self.fatal = Some(error.to_string());
         event_loop.exit();
     }
@@ -700,7 +707,7 @@ impl App {
             KeyCode::KeyF => {
                 self.pause_input()?;
                 if let Some(renderer) = &self.renderer {
-                    let size = renderer.window().inner_size();
+                    let size = renderer.window().surface_size();
                     self.view = View::fit(size.width, size.height, self.frame.dimensions());
                 }
             }
@@ -729,21 +736,21 @@ impl App {
 }
 
 impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.renderer.is_some() {
             return;
         }
         let result = event_loop
             .create_window(
-                Window::default_attributes()
+                WindowAttributes::default()
                     .with_title("Glaphica")
-                    .with_inner_size(PhysicalSize::new(1100, 800)),
+                    .with_surface_size(PhysicalSize::new(1100, 800)),
             )
             .map_err(|error| -> Box<dyn std::error::Error> { error.into() })
             .and_then(|window| Renderer::new(window, self.engine.gpu_context()));
         match result {
             Ok(renderer) => {
-                let size = renderer.window().inner_size();
+                let size = renderer.window().surface_size();
                 self.view = View::fit(size.width, size.height, self.frame.dimensions());
                 self.renderer = Some(renderer);
                 self.redraw();
@@ -752,13 +759,13 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let result = match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
                 Ok(())
             }
-            WindowEvent::Resized(_) => {
+            WindowEvent::SurfaceResized(_) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize();
                 }
@@ -795,7 +802,7 @@ impl ApplicationHandler for App {
                         if let Some(renderer) = &mut self.renderer {
                             let _ = renderer
                                 .window()
-                                .request_inner_size(PhysicalSize::new(980, 740));
+                                .request_surface_size(PhysicalSize::new(980, 740).into());
                             renderer.resize();
                         }
                     } else if self.frames >= 3 {
@@ -823,7 +830,24 @@ impl ApplicationHandler for App {
                     Ok(())
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::PointerMoved {
+                position,
+                source,
+                device_id,
+                ..
+            } => {
+                let kind = PointerKind::from(source.clone());
+                if !matches!(kind, PointerKind::Mouse | PointerKind::TabletTool(_))
+                    || self.pointer.is_some_and(|owner| owner != (device_id, kind))
+                {
+                    return;
+                }
+                self.pressure = match source {
+                    PointerSource::TabletTool { data, .. } => {
+                        data.force.map(|force| force.normalized(None) as f32)
+                    }
+                    _ => None,
+                };
                 let previous = self.cursor;
                 self.cursor = [position.x as f32, position.y as f32];
                 if self.middle {
@@ -839,36 +863,73 @@ impl ApplicationHandler for App {
                     Ok(())
                 }
             }
-            WindowEvent::MouseInput {
+            WindowEvent::PointerButton {
                 state,
-                button: MouseButton::Left,
+                button,
+                position,
+                device_id,
                 ..
             } => {
-                self.left = state == ElementState::Pressed;
-                if self.left {
-                    self.paint()
-                } else {
-                    self.finish()
+                let (kind, pressure, button) = match button {
+                    ButtonSource::Mouse(button) => (PointerKind::Mouse, None, button),
+                    ButtonSource::TabletTool {
+                        kind,
+                        button: TabletToolButton::Contact,
+                        data,
+                    } => (
+                        PointerKind::TabletTool(kind),
+                        data.force.map(|force| force.normalized(None) as f32),
+                        MouseButton::Left,
+                    ),
+                    _ => return,
+                };
+                if self.pointer.is_some_and(|owner| owner != (device_id, kind)) {
+                    return;
+                }
+                self.cursor = [position.x as f32, position.y as f32];
+                self.pressure = pressure;
+                match button {
+                    MouseButton::Left => {
+                        self.left = state == ElementState::Pressed;
+                        if self.left {
+                            self.pointer = Some((device_id, kind));
+                            self.paint()
+                        } else {
+                            self.finish()
+                        }
+                    }
+                    MouseButton::Middle => self.pause_input().map(|_| {
+                        self.middle = state == ElementState::Pressed;
+                    }),
+                    _ => Ok(()),
                 }
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Middle,
-                ..
-            } => self.pause_input().map(|_| {
-                self.middle = state == ElementState::Pressed;
-            }),
             WindowEvent::MouseWheel { delta, .. } => {
                 let amount = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 100.0,
+                    _ => return,
                 };
                 self.pause_input().map(|_| {
                     self.view.zoom(self.cursor, (amount * 0.12).exp());
                     self.redraw();
                 })
             }
-            WindowEvent::CursorLeft { .. } => self.pause_input(),
+            WindowEvent::PointerLeft {
+                device_id, kind, ..
+            } => {
+                if self.pointer.is_some_and(|owner| owner != (device_id, kind)) {
+                    return;
+                }
+                if matches!(kind, PointerKind::TabletTool(_)) && self.left {
+                    self.engine.cancel();
+                    self.left = false;
+                    self.reset_input();
+                    self.refresh()
+                } else {
+                    self.pause_input()
+                }
+            }
             WindowEvent::Focused(false) => {
                 self.engine.cancel();
                 self.left = false;
@@ -888,7 +949,7 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         let now = Instant::now();
         self.poll_script(now);
         if let Err(error) = self.flush_save() {

@@ -5,9 +5,9 @@
     "name": "Glaphica · 开发仪表盘",
     "goal": "面向懂一些脚本语言的画师：以 Lua 插件提供高自由度的绘画体验，保持极简内核。",
     "mode": "live",
-    "updated_at": "2026-11-15T16:06:36+08:00",
+    "updated_at": "2026-11-15T17:12:35+08:00",
     "freshness_hours": 72,
-    "source_ref": "f70dae1 + Lua doc/stroke/dab migration, three crates, Vulkan-only executor"
+    "source_ref": "9031f30 + workspace entry + winit 0.31 beta / Lua pressure and speed"
   },
   "baseline": {
     "version": 1,
@@ -22,14 +22,13 @@
     ]
   },
   "focus": {
-    "summary": "Lua 三层接口与 crate 拆分已落地；按用户要求删除 CPU 执行器、双后端对照及本轮新增测试。",
+    "summary": "已修复零压感导致整笔中断：Rust 接受零半径为空绘制，连续两笔与定时 dab 检查通过。",
     "item_ids": [
-      "lua-tools-ui",
-      "image-composition",
-      "minimal-kernel"
+      "device-workflow",
+      "dab-logic"
     ],
-    "next_action": "Review 当前接口与单一 Vulkan 执行路径；GPU IR、资源依赖图和资源表 GUI 待继续整理。测试体系由用户后续单独构造。",
-    "observed_at": "2026-11-15T16:06:36+08:00"
+    "next_action": "用原 Lua 压感脚本继续 XP-Pen 试画，确认连续落笔体验。",
+    "observed_at": "2026-11-15T17:12:35+08:00"
   },
   "streams": [
     {
@@ -96,7 +95,7 @@
           "status": "verify",
           "owner": "Codex",
           "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
-          "note": "八个示例和接口文档已迁移；Vulkan 上现存热重载、资源目录检查通过，实际画师编写体验待反馈。",
+          "note": "八个示例和接口文档已迁移；Vulkan 上现存热重载、资源目录检查通过，实际画师编写体验待反馈。 工作区以 scripts/main.lua 为入口；空目录初始化，非空缺入口拒绝。已通过独立进程保存重开检查。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -139,6 +138,13 @@
               "kind": "review",
               "result": "observed",
               "observed_at": "2026-11-15T16:06:36+08:00"
+            },
+            {
+              "label": "工作区入口、初始化与保存重开运行检查",
+              "ref": "evidence/workspace-entry-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T16:16:25+08:00"
             }
           ]
         }
@@ -189,7 +195,7 @@
           "status": "verify",
           "owner": "Codex",
           "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
-          "note": "所有 dab 走同一操作列表执行路径；Lua 负责动态参数和状态，Vulkan 处理先读后写。新增契约测试已撤回。",
+          "note": "所有 dab 走同一操作列表执行路径；Lua 负责动态参数和状态，Vulkan 处理先读后写。新增契约测试已撤回。 Lua 已暴露 pressure/speed；Mesh 分段保留原输入比例，dab 插值压感，定时 dab 速度为零。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -211,6 +217,13 @@
               "kind": "review",
               "result": "observed",
               "observed_at": "2026-11-15T16:06:36+08:00"
+            },
+            {
+              "label": "winit 升级及绘画输入开发检查，实机待验证",
+              "ref": "evidence/pen-input-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T17:03:59+08:00"
             }
           ]
         },
@@ -437,6 +450,13 @@
               "kind": "review",
               "result": "observed",
               "observed_at": "2026-11-15T16:06:36+08:00"
+            },
+            {
+              "label": "winit 升级及绘画输入开发检查，实机待验证",
+              "ref": "evidence/pen-input-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T17:03:59+08:00"
             }
           ]
         },
@@ -485,10 +505,10 @@
           "title": "输入设备与创作体验",
           "acceptance": "在确认的平台和设备上完成代表性绘画流程；数位板、快捷键与工具集合的范围待定义。",
           "weight": 1,
-          "status": "unknown",
+          "status": "doing",
           "owner": "Codex",
-          "next_action": "确定首发设备与一个可验收的连续创作任务。",
-          "note": "amount 接口已存在；鼠标和 demo 固定为 1，数位板事件尚未接入。",
+          "next_action": "使用 XP-Pen Artist Pro 24 Gen2 实机试画。",
+          "note": "winit 0.31.0-beta.4 统一指针事件已接入 Wayland 数位笔；pressure 可缺失，speed 为文档单位/秒。XP-Pen 实机和静止压感更新仍待确认。 用户实机报告零压感产生零半径并中断笔触；现已接受零半径为空绘制，等待实机复测。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -496,6 +516,20 @@
               "kind": "artifact",
               "result": "observed",
               "observed_at": "2026-11-06T15:27:10+00:00"
+            },
+            {
+              "label": "winit 升级及绘画输入开发检查，实机待验证",
+              "ref": "evidence/pen-input-2026-11-15/verification.json",
+              "kind": "review",
+              "result": "observed",
+              "observed_at": "2026-11-15T17:03:59+08:00"
+            },
+            {
+              "label": "零半径合法输入及连续笔触检查",
+              "ref": "evidence/zero-radius-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T17:12:35+08:00"
             }
           ]
         }
@@ -553,7 +587,7 @@
           "status": "done",
           "owner": "Codex",
           "next_action": "用真实作品试用保存和重开；关闭前按 Ctrl+S，后续依据使用反馈扩展。",
-          "note": "已完成用户认可的初版契约：相对路径绑定 Resource、EXR HALF 无损保存、独立进程恢复相同画面。Lua 由编辑器保存；热重载保留内存笔迹，Ctrl+S 只保存改变的提交版本，包括已移除脚本引用的资源。不保存撤销历史与临时状态；插件包装仍后置。",
+          "note": "已完成用户认可的初版契约：相对路径绑定 Resource、EXR HALF 无损保存、独立进程恢复相同画面。Lua 由编辑器保存；热重载保留内存笔迹，Ctrl+S 只保存改变的提交版本，包括已移除脚本引用的资源。不保存撤销历史与临时状态；插件包装仍后置。 工作区以 scripts/main.lua 为入口；空目录初始化，非空缺入口拒绝。已通过独立进程保存重开检查。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -575,6 +609,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:27:13+08:00"
+            },
+            {
+              "label": "工作区入口、初始化与保存重开运行检查",
+              "ref": "evidence/workspace-entry-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T16:16:25+08:00"
             }
           ]
         },
@@ -1252,6 +1293,38 @@
         "gpu-resident",
         "stamp-pigment",
         "point-mapping"
+      ]
+    },
+    {
+      "id": "change-workspace-entry-2026-11-15",
+      "at": "2026-11-15T16:16:25+08:00",
+      "kind": "progress",
+      "summary": "按用户要求先提交 9031f30，再实现目录入口 scripts/main.lua 和空目录初始化规则；../glaphica_test 已建立，窗口 smoke 通过，未新增永久测试。",
+      "item_ids": [
+        "author-workflow",
+        "project-roundtrip",
+        "desktop-loop"
+      ]
+    },
+    {
+      "id": "change-pen-input-2026-11-15",
+      "at": "2026-11-15T17:03:59+08:00",
+      "kind": "progress",
+      "summary": "用户指定 Wayland / XP-Pen Artist Pro 24 Gen2 并认可升级 winit。固定 0.31.0-beta.4，迁移窗口与统一指针事件，接入 Lua pressure/speed 与路径插值；现存检查和窗口 smoke 通过，临时检查已删除。真实笔压和笔感尚待设备验证，静止压感更新存在上游限制。",
+      "item_ids": [
+        "device-workflow",
+        "dab-logic",
+        "desktop-loop"
+      ]
+    },
+    {
+      "id": "change-zero-radius-2026-11-15",
+      "at": "2026-11-15T17:12:35+08:00",
+      "kind": "progress",
+      "summary": "用户确认 Rust 必须接受插值等场景产生的零半径。已将有限非负半径纳入契约，零半径在逆变换前返回原目标；临时连续两笔检查通过并删除，实机复测待进行。",
+      "item_ids": [
+        "device-workflow",
+        "dab-logic"
       ]
     }
   ],

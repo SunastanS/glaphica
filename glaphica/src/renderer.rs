@@ -15,12 +15,12 @@ struct VulkanInstance {
     instance: Instance,
     surface_api: khr::surface::Instance,
     surface: vk::SurfaceKHR,
-    window: Window,
+    window: Box<dyn Window>,
     shared: Arc<GpuContext>,
 }
 
 impl VulkanInstance {
-    fn new(window: Window, context: Arc<GpuContext>) -> Result<Self> {
+    fn new(window: Box<dyn Window>, context: Arc<GpuContext>) -> Result<Self> {
         let entry = unsafe { Entry::load()? };
         let instance = context.instance.clone();
         let surface_api = khr::surface::Instance::new(&entry, &instance);
@@ -102,7 +102,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(window: Window, context: Arc<GpuContext>) -> Result<Self> {
+    pub fn new(window: Box<dyn Window>, context: Arc<GpuContext>) -> Result<Self> {
         if !context.supports_swapchain {
             return Err("The compute device does not support Vulkan swapchains".into());
         }
@@ -183,8 +183,8 @@ impl Renderer {
         Ok(renderer)
     }
 
-    pub fn window(&self) -> &Window {
-        &self.vulkan.window
+    pub fn window(&self) -> &dyn Window {
+        self.vulkan.window.as_ref()
     }
 
     pub fn resize(&mut self) {
@@ -245,7 +245,7 @@ impl Renderer {
     }
 
     fn prepare_frame(&mut self) -> Result<bool> {
-        let size = self.window().inner_size();
+        let size = self.window().surface_size();
         if size.width == 0 || size.height == 0 {
             return Ok(false);
         }
@@ -440,7 +440,7 @@ impl Renderer {
                 .vulkan
                 .surface_api
                 .get_physical_device_surface_capabilities(self.physical, self.vulkan.surface)?;
-            let size = self.window().inner_size();
+            let size = self.window().surface_size();
             let extent = if capabilities.current_extent.width != u32::MAX {
                 capabilities.current_extent
             } else {

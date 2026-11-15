@@ -1,0 +1,16 @@
+{
+  "observed_at": "2026-11-15T16:16:25+08:00",
+  "base_commit": "9031f30",
+  "source_sha256": "58eba84f00be5f7f56cfb6c6c7682194018a330edc3ac142944e55f0e45326ca",
+  "checks": [
+    "cargo check --workspace --all-targets --offline passed",
+    "nonempty directory missing entry rejected; original contents unchanged",
+    "empty directory initialized; demo saved images/ink.exr at root",
+    "reopen via current directory preserved scripts/main.lua and exported pixels",
+    "../glaphica_test initialized and window smoke completed; Vulkan validation emitted no errors; readback_bytes=0"
+  ],
+  "limits": [
+    "Temporary process checks only; no permanent test suite added.",
+    "Window smoke uses internal application calls, not real input-event E2E."
+  ]
+}

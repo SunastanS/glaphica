@@ -20,6 +20,7 @@ fn input(x: f32, y: f32) -> BrushInput {
     BrushInput {
         position: [x, y],
         amount: 1.0,
+        ..BrushInput::default()
     }
 }
 

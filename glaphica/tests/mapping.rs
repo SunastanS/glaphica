@@ -41,7 +41,7 @@ fn crossing_an_unobserved_overlap_never_joins_distant_resource_points() {
     assert_eq!(map.sample(from, true).unwrap().triangle, 0);
     assert_eq!(map.sample(to, true).unwrap().triangle, 0);
 
-    let boundary = map_path(from, [4.5, 3.0], &[map.clone()]);
+    let boundary = map_path(from, [4.5, 3.0], &[map.clone()], |p, _| p);
     assert_eq!(boundary.len(), 1);
     assert_points(&boundary[0], &[[1.0, 3.0], [4.5, 3.0]]);
     assert_points(
@@ -50,7 +50,7 @@ fn crossing_an_unobserved_overlap_never_joins_distant_resource_points() {
     );
 
     // No input event lands on the small foreground triangle.
-    let paths = map_path(from, to, &[map]);
+    let paths = map_path(from, to, &[map], |p, _| p);
     assert_eq!(paths.len(), 3);
     assert_points(&paths[0], &[[1.0, 3.0], [4.5, 3.0]]);
     assert_points(&paths[1], &[[20.5, 1.0], [23.5, 1.0]]);
@@ -62,7 +62,7 @@ fn crossing_an_unobserved_overlap_never_joins_distant_resource_points() {
     assert_points(&[visible.position], &[[22.0, 1.0]]);
     assert!(folded.sample([6.0, 3.0], true).is_none());
     assert!(map_point([6.0, 3.0], &[folded.clone()]).is_none());
-    let paths = map_path(from, to, &[folded]);
+    let paths = map_path(from, to, &[folded], |p, _| p);
     assert_eq!(paths.len(), 2);
     assert_points(&paths[0], &[[1.0, 3.0], [4.5, 3.0]]);
     assert_points(&paths[1], &[[7.5, 3.0], [9.0, 3.0]]);
@@ -79,11 +79,11 @@ fn nested_mirrors_use_total_document_handedness() {
         .unwrap(),
     );
     assert!(map_point([2.0, 3.0], &[mirror.clone()]).is_none());
-    assert!(map_path([2.0, 3.0], [8.0, 3.0], &[mirror.clone()]).is_empty());
+    assert!(map_path([2.0, 3.0], [8.0, 3.0], &[mirror.clone()], |p, _| p).is_empty());
 
     let chain = [mirror.clone(), mirror];
     assert_points(&[map_point([2.0, 3.0], &chain).unwrap()], &[[2.0, 3.0]]);
-    let paths = map_path([2.0, 3.0], [8.0, 3.0], &chain);
+    let paths = map_path([2.0, 3.0], [8.0, 3.0], &chain, |p, _| p);
     assert_eq!(paths.len(), 1);
     assert_points(
         &[paths[0][0], *paths[0].last().unwrap()],
@@ -103,12 +103,12 @@ fn collapsed_face_breaks_paths_while_continuous_shared_edges_preserve_them() {
     let collapsed = overlap([[6.0, 1.0], [6.0, 5.0], [6.0, 3.0]]);
     assert!(map_point([6.0, 3.0], &[collapsed.clone()]).is_none());
     assert_eq!(collapsed.sample([6.0, 3.0], false).unwrap().triangle, 0);
-    let crossing = map_path([1.0, 3.0], [9.0, 3.0], &[collapsed.clone()]);
+    let crossing = map_path([1.0, 3.0], [9.0, 3.0], &[collapsed.clone()], |p, _| p);
     assert_eq!(crossing.len(), 2);
     assert_points(&crossing[0], &[[1.0, 3.0], [6.0, 3.0]]);
     assert_points(&crossing[1], &[[6.0, 3.0], [9.0, 3.0]]);
 
-    let along = map_path([6.0, 0.0], [6.0, 8.0], &[collapsed]);
+    let along = map_path([6.0, 0.0], [6.0, 8.0], &[collapsed], |p, _| p);
     assert_eq!(along.len(), 2);
     assert_points(&along[0], &[[6.0, 0.0], [6.0, 1.0]]);
     assert_points(&along[1], &[[6.0, 5.0], [6.0, 8.0]]);
@@ -121,7 +121,7 @@ fn collapsed_face_breaks_paths_while_continuous_shared_edges_preserve_them() {
         )
         .unwrap(),
     );
-    let paths = map_path([2.0, 6.0], [10.0, 6.0], &[bent]);
+    let paths = map_path([2.0, 6.0], [10.0, 6.0], &[bent], |p, _| p);
     assert_eq!(paths.len(), 1);
     assert_points(
         &paths[0],

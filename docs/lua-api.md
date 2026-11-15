@@ -43,7 +43,7 @@ return render_doc
 | --- | --- | --- | --- |
 | DocContext | Resource 或 GUI_SELECT | stroke function 或 GUI_SELECT | `tools`：供宿主选择的名称 → stroke function 表 |
 | StrokeContext | `input` 或本次创建的临时 Resource | dab function | `input`、`original`、`target_size`、`radius_scale`、`color`、`mapping`、`state`、`spacing`、可选 `interval` |
-| DabInput | 从 stroke 绑定取得，操作无需指定 | — | `pos`、`amount`、`start`、`state` |
+| DabInput | 从 stroke 绑定取得，操作无需指定 | — | `pos`、`pressure`、`speed`、`amount`、`start`、`state` |
 
 `set_target(value)`、`set_tool(value)` 使用点号；`ctx:resource(spec)` 使用冒号。setter 更新上下文中的同名字段，同次构图中最后一次设置生效；构图返回后 setter 与资源创建函数失效。doc / stroke 必须分别提供 target、tool。不绘制的 dab 可以返回空列表。
 
@@ -87,6 +87,7 @@ end
 
 `draw_stamp {pos, image, scale=1, render_ctx, amount=1, transform, offset, sample_offset, mask, canvas_sampling=false}` 构造操作，只有返回到 dab 列表中的操作才执行。
 
+- scale 必须为有限非负数。`scale=0` 是合法空绘制，不修改像素，也不中断笔触；Rust 在计算逆变换前处理零半径。
 - 几何基准是 `[-1,1]²`，scale 是它在资源坐标中的缩放，即未变换时的半径；不随源图像像素分辨率变化。transform 默认为 `{1,0,0,1}`，是作用于缩放后几何的 2×2 矩阵。
 - offset 平移落点；sample_offset 平移源采样坐标。两者默认 `{0,0}`。
 - 默认把整张 image 映射到 stamp 四边形；canvas_sampling 使用落点处的画布坐标采样。mask 始终按 stamp 局部坐标采样，只取 Alpha。
@@ -99,3 +100,30 @@ end
 ## 当前边界
 
 这轮迁移 Lua API、操作提交和 crate 边界；GPU IR 仍是 [协议设计](gpu-ir.md)，现有渲染器仍直接编码 Vulkan。Resource rely graph 也尚未独立实现。非绘画工具的交互生命周期、资源表 GUI 和更多操作类型后续分别设计。
+
+## 绘画输入
+
+- `input.pressure`：归一化笔压 `[0,1]`；鼠标或设备未报告压感时为 `nil`。笔尖接触才绘画，悬停不绘画。鼠标与数位笔共用路径，不同时驱动同一笔。
+- `input.speed`：当前输入段在**文档显示图坐标**中的移动距离 / 秒。窗口缩放先转换为文档坐标；速度不再随 Mesh 映射到目标资源而改变。它是基于应用收到事件的单调时钟估计，非硬件采样时间，也没有平滑。
+- 起笔、路径断段后的第一个 dab，以及定时触发的 dab，`speed=0`。定时 dab 保留最近一次收到的压感。
+- Mesh 切分保留原输入段比例，再按 dab 间距插值压感；两个端点都有压感时线性插值，否则该段的插值 dab 为 `nil`。同一输入段内移动 dab 使用该段速度。
+- `amount` 保持原有绘制强度语义，Rust 不自动将压感或速度乘入强度、半径、间距。响应曲线由 Lua 决定。
+
+例如在已有 `on_dab` 中使用压感控制大小，用速度让快划更细：
+
+```lua
+local function on_dab(input)
+    local pressure = input.pressure or 1
+    local radius = input.state.radius * (0.2 + 0.8 * pressure)
+    radius = radius / (1 + input.speed / 800)
+    return {draw_stamp {
+        pos = input.pos,
+        image = tip,
+        scale = radius,
+        amount = input.amount * pressure,
+        render_ctx = render_ctx {mode = add, opacity = 1},
+    }}
+end
+```
+
+当前使用固定版本 `winit =0.31.0-beta.4` 的 Wayland tablet 输入。XP-Pen Artist Pro 24 Gen2 的实际驱动上报与笔感待实机确认。该版本 Wayland 后端在移动/按键事件中携带压感；完全静止而仅改变压力时，可能直到下一次移动才更新 Lua 输入。

@@ -87,6 +87,7 @@ fn paint(engine: &mut Engine, document: &Document, x: f32) {
         .feed_path(&[BrushInput {
             position: [x, 0.5],
             amount: 1.0,
+            ..BrushInput::default()
         }])
         .unwrap();
     engine.render(&document.image).unwrap();

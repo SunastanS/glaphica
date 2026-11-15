@@ -151,6 +151,7 @@ local canvas=current[2].image
         .feed_path(&[BrushInput {
             position: [0.5, 0.5],
             amount: 1.0,
+            ..BrushInput::default()
         }])
         .unwrap();
     assert!(engine.commit().unwrap());

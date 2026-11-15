@@ -1,0 +1,9 @@
+   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)
+    Finished `release` profile [optimized] target(s) in 0.37s
+     Running tests/input_probe.rs (target/release/deps/input_probe-01c2f50860839011)
+
+running 1 test
+test input_probe ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+

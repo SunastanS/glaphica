@@ -1,0 +1,27 @@
+{
+  "observed_at": "2026-11-15T17:03:59+08:00",
+  "base_commit": "9031f30",
+  "source_sha256": {
+    "glaphica/Cargo.toml": "478835c105a99115f35c459971ba7a3e5f9a0b643469c47ce14ce8ccbdf4b6d4",
+    "glaphica/src/main.rs": "44e2b5f4b0e6a7dc1951e7283f92e7991913e7502b19a0d3743a94267974bc2f",
+    "glaphica/src/renderer.rs": "b333cda5db5d703db99a8dbca052b37c1fe29590d2658357e7821ad6ec3cb568",
+    "glaphica-render/src/stroke.rs": "b2473c4d716f577812d822bd432eb168284f3577cd5ecf0d7f80037f2f9a932b",
+    "glaphica-render/src/geometry.rs": "d73af84536f1a4d05078078a1763478b8b8a510cc3c6cb760fb1ce1788a1c72f",
+    "glaphica-lua/src/lib.rs": "e71d7525023d5099c8db6c23aad5209c9517eb4058b903bda8375b1a0118b181"
+  },
+  "dependency": "winit =0.31.0-beta.4 (upgrade explicitly approved by user)",
+  "checks": [
+    "cargo check --workspace --all-targets --offline passed",
+    "Existing workspace checks passed with Vulkan validation/synchronization enabled",
+    "Temporary Lua-to-Vulkan probe observed pressure 0.2/0.4/0.6/0.8 across evenly spaced dabs, segment speed, zero timer speed, nil pressure fallback after path break; no readback until inspection",
+    "Temporary mapped path check preserved original segment fractions 0,0.65,1; initial expectation was corrected using intersection (7.2,6) on diagonal (0,0)-(12,10)",
+    "Window smoke on ../glaphica_test passed initial frame, painting, resize; readback_bytes=0; no validation diagnostics"
+  ],
+  "limits": [
+    "Temporary probe removed; no permanent test suite added. Same-author checks are development observations, not independent acceptance.",
+    "Real XP-Pen Artist Pro 24 Gen2 pressure and drawing feel not verified.",
+    "Speed uses application event receipt intervals, not hardware timestamps; no smoothing.",
+    "winit beta Wayland backend does not enqueue motion for a pressure-only update. Stationary pressure can remain stale until the next motion/button event.",
+    "Smoke uses application calls, not physical pen events."
+  ]
+}

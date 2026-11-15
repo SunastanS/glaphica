@@ -1,0 +1,11 @@
+{
+  "observed_at": "2026-11-15T17:12:35+08:00",
+  "change": "Accept finite nonnegative stamp radius; zero radius returns the unchanged destination before inverse-transform calculation.",
+  "source_sha256": {
+    "glaphica-render/src/stroke.rs": "0c993f4c760793972a47915c131569d2f81774c4c7252db1ec5706045f891025",
+    "glaphica-render/src/gpu_graph.rs": "6151af85325b38b4168dbd4ee7885fa89f903689826045e5f8f62a1b87251ee2"
+  },
+  "verification": "Temporary Lua-to-Vulkan consecutive-stroke check passed: first stroke retained, second zero-pressure start/timer do not paint or cancel, later positive pressure paints, undo restores first stroke. No readback until inspection; no Vulkan validation diagnostics. Temporary test removed.",
+  "limit": "Exact physical tablet event sequence not captured; device re-test pending.",
+  "log": "   Compiling glaphica-render v0.1.0 (/home/sunastans/Code/glaphica/glaphica-render)\n   Compiling glaphica-lua v0.1.0 (/home/sunastans/Code/glaphica/glaphica-lua)\n   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)\n    Finished `release` profile [optimized] target(s) in 3.31s\n     Running tests/zero_pressure_probe.rs (target/release/deps/zero_pressure_probe-38a4ac111b2c49db)\n\nrunning 1 test\ntest consecutive_strokes ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s\n\n"
+}

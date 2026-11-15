@@ -472,6 +472,9 @@ impl Gpu {
         mask: Option<&GpuImage>,
         position: Point,
     ) -> Result<GpuImage, String> {
+        if stamp.radius == 0.0 || stamp.amount == 0.0 {
+            return Ok(destination.clone());
+        }
         let mut params = stamp_params(destination.width, destination.height, stamp, position);
         params.sizes[2] = resolved.width;
         params.sizes[3] = resolved.height;
@@ -482,7 +485,7 @@ impl Gpu {
         }
         let placement = stamp.placement(position);
         let dirty = placement.region(destination.width, destination.height);
-        if dirty.is_empty() || stamp.amount == 0.0 {
+        if dirty.is_empty() {
             return Ok(destination.clone());
         }
         params.region = dirty.region();

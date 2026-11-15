@@ -16,6 +16,19 @@ const MAX_DABS_PER_UPDATE: usize = 10_000;
 pub struct BrushInput {
     pub position: [f32; 2],
     pub amount: f32,
+    pub pressure: Option<f32>,
+    pub speed: f32,
+}
+
+impl Default for BrushInput {
+    fn default() -> Self {
+        Self {
+            position: [0.0; 2],
+            amount: 1.0,
+            pressure: None,
+            speed: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -34,8 +47,8 @@ pub struct Stamp {
 
 impl Stamp {
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if !self.radius.is_finite() || self.radius <= 0.0 {
-            return Err("stamp radius must be finite and positive".into());
+        if !self.radius.is_finite() || self.radius < 0.0 {
+            return Err("stamp radius must be finite and nonnegative".into());
         }
         if !self.amount.is_finite() || self.amount < 0.0 {
             return Err("stamp amount must be finite and nonnegative".into());
@@ -525,8 +538,16 @@ impl ActiveStroke {
             input.position.iter().any(|v| !v.is_finite())
                 || !input.amount.is_finite()
                 || input.amount < 0.0
+                || input
+                    .pressure
+                    .is_some_and(|p| !p.is_finite() || !(0.0..=1.0).contains(&p))
+                || !input.speed.is_finite()
+                || input.speed < 0.0
         }) {
-            return Err("input needs finite positions and a finite nonnegative amount".into());
+            return Err(
+                "input requires finite position, nonnegative amount/speed, and pressure in [0,1]"
+                    .into(),
+            );
         }
         self.plan.brush.on_dab.reset_budget();
         let spacing = f64::from(self.plan.brush.spacing);
@@ -559,6 +580,11 @@ impl ActiveStroke {
                                 (f64::from(previous.position[0]) + delta[0] * fraction) as f32,
                                 (f64::from(previous.position[1]) + delta[1] * fraction) as f32,
                             ],
+                            pressure: previous
+                                .pressure
+                                .zip(point.pressure)
+                                .map(|(a, b)| a + (b - a) * fraction as f32),
+                            speed: point.speed,
                             amount: (f64::from(previous.amount) * (1.0 - fraction)
                                 + f64::from(point.amount) * fraction)
                                 as f32,
@@ -573,7 +599,13 @@ impl ActiveStroke {
                 if remaining_dabs == 0 {
                     return Err("path update exceeds the 10,000 dab limit".into());
                 }
-                self.dab(point, gpu)?;
+                self.dab(
+                    BrushInput {
+                        speed: 0.0,
+                        ..point
+                    },
+                    gpu,
+                )?;
                 remaining_dabs -= 1;
                 self.distance_to_next = spacing;
             }
@@ -599,7 +631,13 @@ impl ActiveStroke {
             }
             if let Some(input) = self.input {
                 for _ in 0..count as usize {
-                    self.dab(input, gpu)?;
+                    self.dab(
+                        BrushInput {
+                            speed: 0.0,
+                            ..input
+                        },
+                        gpu,
+                    )?;
                 }
             }
             self.elapsed_ticks = elapsed;

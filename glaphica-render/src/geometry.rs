@@ -331,13 +331,19 @@ struct Piece {
 }
 
 /// Returns continuous resource-space polylines, resetting at holes and folds.
-pub fn map_path(from: Point, to: Point, maps: &[Arc<MeshMap>]) -> Vec<Vec<Point>> {
+/// `sample` receives the mapped position and its fraction along the original input segment.
+pub fn map_path<T>(
+    from: Point,
+    to: Point,
+    maps: &[Arc<MeshMap>],
+    mut sample: impl FnMut(Point, f64) -> T,
+) -> Vec<Vec<T>> {
     if from.iter().chain(&to).any(|v| !v.is_finite()) {
         return Vec::new();
     }
     if from == to {
         return map_point(from, maps)
-            .map(|p| vec![vec![p]])
+            .map(|p| vec![vec![sample(p, 1.0)]])
             .unwrap_or_default();
     }
     let original_from = precise(from);
@@ -389,7 +395,7 @@ pub fn map_path(from: Point, to: Point, maps: &[Arc<MeshMap>]) -> Vec<Vec<Point>
         }
         pieces = next;
     }
-    let mut paths: Vec<Vec<Point>> = Vec::new();
+    let mut paths: Vec<Vec<T>> = Vec::new();
     let mut previous: Option<Piece> = None;
     for piece in pieces {
         if piece.mirrored {
@@ -403,9 +409,15 @@ pub fn map_path(from: Point, to: Point, maps: &[Arc<MeshMap>]) -> Vec<Vec<Point>
                     .is_some_and(|boundary| close(boundary, piece.from))
         });
         if continuous {
-            paths.last_mut().unwrap().push(rounded(piece.to));
+            paths
+                .last_mut()
+                .unwrap()
+                .push(sample(rounded(piece.to), piece.end));
         } else {
-            paths.push(vec![rounded(piece.from), rounded(piece.to)]);
+            paths.push(vec![
+                sample(rounded(piece.from), piece.start),
+                sample(rounded(piece.to), piece.end),
+            ]);
         }
         previous = Some(piece);
     }

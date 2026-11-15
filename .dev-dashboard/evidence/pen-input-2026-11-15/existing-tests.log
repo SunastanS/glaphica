@@ -1,0 +1,92 @@
+   Compiling glaphica v0.1.0 (/home/sunastans/Code/glaphica/glaphica)
+    Finished `release` profile [optimized] target(s) in 1.22s
+     Running unittests src/lib.rs (target/release/deps/glaphica-ca9b6593b3aa447e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/deps/glaphica-b5f41a12a9a70d1e)
+
+running 4 tests
+test live_reload_tests::edits_during_a_stroke_wait_and_only_the_latest_version_survives_commit_or_cancel ... ok
+test live_reload_tests::gpu_saved_scripts_preserve_paint_and_history_without_readback ... ok
+test live_reload_tests::listing_resources_during_painting_preserves_the_stroke_and_prints_reusable_lua ... ok
+test live_reload_tests::queued_workspace_save_waits_for_commit_or_cancel_and_does_not_rewrite_lua ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+
+     Running tests/brush_contracts.rs (target/release/deps/brush_contracts-90c16d13ce2cb69f)
+
+running 3 tests
+test resident_affine_masked_eraser_preserves_premultiplication_and_stroke_opacity ... ok
+test resident_smudge_transports_premultiplied_rgba_and_resets_at_path_breaks ... ok
+test resident_source_and_mask_reads_precede_writes_and_mask_only_target_feedback_is_live ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/gpu_resident.rs (target/release/deps/gpu_resident-27b95fbca6ecf4e3)
+
+running 2 tests
+test frame_snapshots_survive_slot_reuse_cancellation_errors_and_history ... ok
+test interactive_updates_keep_pixels_resident_and_batch_small_brush_work ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests/mapping.rs (target/release/deps/mapping-0b1340d380644046)
+
+running 4 tests
+test collapsed_face_breaks_paths_while_continuous_shared_edges_preserve_them ... ok
+test crossing_an_unobserved_overlap_never_joins_distant_resource_points ... ok
+test nested_mirrors_use_total_document_handedness ... ok
+test prepared_point_mapping_preserves_occlusion_parity_and_translated_boundaries ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/resource_catalog.rs (target/release/deps/resource_catalog-e4273f68c76013fa)
+
+running 2 tests
+test failed_candidate_does_not_publish_discovered_or_new_resources ... ok
+test gpu_discovery_is_metadata_only_and_handles_keep_pixels_resident ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+     Running tests/workspace.rs (target/release/deps/workspace-5b7e3b7fc62fa70f)
+
+running 3 tests
+test gpu_reload_keeps_unsaved_resources_and_failed_loads_and_saves_are_retryable ... ok
+test gpu_reopens_raw_half_channels_without_downloading_or_baking_display_instances ... ok
+test only_explicit_dirty_saves_download_raw_resources ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running unittests src/lib.rs (target/release/deps/glaphica_lua-0045cd833b505248)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/deps/glaphica_render-55fc9f26173a7d87)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_lua
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests glaphica_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

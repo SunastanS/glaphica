@@ -84,6 +84,8 @@ impl glaphica_render::stroke::DabProgram for DabProgram {
             let args = self.lua.create_table()?;
             args.set("pos", self.lua.create_sequence_from(input.position)?)?;
             args.set("amount", input.amount)?;
+            args.set("pressure", input.pressure)?;
+            args.set("speed", input.speed)?;
             args.set("start", start)?;
             args.set("state", self.state.as_ref().unwrap().clone())?;
             let operations: Table = self.function.as_ref().unwrap().call(args)?;

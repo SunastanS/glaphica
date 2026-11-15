@@ -14,11 +14,13 @@
 cargo run --release -p glaphica
 ```
 
-GUI 默认把当前目录作为文档工作区，加载并监控其中的 `glaphica.lua`；文件不存在时，从内置 `painting.lua` 模板创建。也可以指定工作区目录，目录不存在时一并创建：
+默认打开当前目录，也可以直接传入工作区目录：
 
 ```sh
-cargo run --release -p glaphica -- --workspace ~/Pictures/我的作品
+cargo run --release -p glaphica -- ../glaphica_test
 ```
+
+目录入口固定为 `scripts/main.lua`。空目录（或尚不存在的目录）会从内置模板初始化；非空目录缺少入口时报错，不自动补建。资源路径相对工作区根目录，例如 `images/ink.exr`，而非 `scripts/`。`--workspace directory` 与直接传目录等价。
 
 用外部编辑器修改 Lua 并保存，窗口会自动更新。也可复制示例作为自己的草稿，再指定文件：
 
@@ -29,7 +31,7 @@ cargo run --release -p glaphica -- --script ./my-brush.lua
 
 `--script` 指定的文件必须已经存在，其父目录就是工作区；不能与 `--workspace` 同用。首次加载的脚本必须有效；启动时出错需修复文件后重新启动。
 
-无窗口模式不需要桌面会话，只执行一次脚本。使用 `--workspace` 或 `--script` 时会读取工作区中已保存的图像资源，额外传入 `--save` 才保存这次执行后的资源。两者都未指定时，使用内置模板进行一次临时运行，不创建默认工作文件。窗口与无窗口模式都使用 Vulkan，运行环境必须提供 Vulkan 设备：
+无窗口模式不需要桌面会话，只执行一次脚本。使用 `--workspace` 或 `--script` 时会读取工作区中已保存的图像资源，额外传入 `--save` 才保存这次执行后的资源。两者都未指定时，同样打开当前目录并遵循上述初始化规则。窗口与无窗口模式都使用 Vulkan，运行环境必须提供 Vulkan 设备：
 
 ```sh
 cargo run --release -p glaphica -- --headless /tmp/glaphica.ppm --demo
@@ -38,10 +40,10 @@ cargo run --release -p glaphica -- --workspace /tmp/my-painting --headless /tmp/
 # 重新打开已保存的文档，只导出，不修改资源文件
 cargo run --release -p glaphica -- --workspace /tmp/my-painting --headless /tmp/reopened.ppm
 cargo test --offline
-cargo test --release --offline --test gpu --test gpu_resident -- --ignored --test-threads=1
+cargo test --release --offline --test gpu_resident -- --ignored --test-threads=1
 # 安装了 Vulkan validation layer 时可同时检查同步
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
-  cargo test --release --offline --test gpu --test gpu_resident -- --ignored --test-threads=1
+  cargo test --release --offline --test gpu_resident -- --ignored --test-threads=1
 ```
 
 `--demo` 通过实际笔触事务绘制三条彩色曲线，并检查撤销/重做。`--smoke-test` 打开窗口，绘制、请求调整尺寸、重建 swapchain 并完成呈现后自动退出；实际尺寸由窗口管理器决定。
@@ -65,7 +67,7 @@ VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
 
 ## 编辑脚本与试画
 
-1. 启动 GUI，用外部编辑器打开窗口标题或终端所示的 Lua 路径。默认文件是启动目录下的 `glaphica.lua`；也可以使用上方复制出的 `my-brush.lua`。
+1. 启动 GUI，用外部编辑器打开窗口标题或终端所示的 Lua 路径。默认文件是工作区的 `scripts/main.lua`；也可以使用上方复制出的 `my-brush.lua`。
 2. 在 GUI 中画几笔，再到编辑器修改笔刷参数、Lua 回调或显示图并保存。
 3. 窗口标题显示 `Lua updated` 后继续试画。新配置用于下一笔；已提交的同名、同尺寸 Resource 像素和撤销历史保留。
 
@@ -145,6 +147,10 @@ local ink = resource("images/ink.exr") -- 已有资源，不需要重复尺寸
 | [logic.lua](glaphica/examples/logic.lua) | 分支、循环、每笔计数与动态落点 |
 
 flat、scatter、eraser、smudge 共享 `images/brush-study.exr`，可先用 flat 铺色，再切换擦除或拖色。smudge 用一个临时图像的不同区域存放颜色与权重，区域间留出 stamp 半径的间隔；Rust 不识别拖色专用数据。
+
+## 压感与速度
+
+Lua dab 可读取 `input.pressure`（归一化笔压，未提供时为 nil）和 `input.speed`（文档图像单位/秒）。现有脚本不会自动改变笔感；响应曲线及示例见 [绘画输入](docs/lua-api.md#绘画输入)。窗口层升级并固定为 winit 0.31.0-beta.4，以接收 Wayland 数位笔事件。XP-Pen 实机上报尚待试画确认；静止时单独改变压力的更新受当前 beta 后端限制。
 
 ## 代码与验证
 
