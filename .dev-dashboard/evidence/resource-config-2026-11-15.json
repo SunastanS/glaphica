@@ -1,0 +1,63 @@
+{
+  "observed_at": "2026-11-15T17:44:01+08:00",
+  "checkpoint": "43f7a6c",
+  "scope": "Rust workspace resource ownership / glaphica.yaml / Lua name references",
+  "checks": [
+    {
+      "command": "cargo test --workspace -- --include-ignored",
+      "result": "passed",
+      "establishes": "Migrated existing Vulkan resource HALF roundtrip, save/history, brush and Lua hot reload checks pass; no CPU executor."
+    },
+    {
+      "command": "temporary_config_lifecycle_probe (removed after run)",
+      "result": "passed",
+      "establishes": "Initializer size conflict preserves painted version; script.main and Lua solid size updates apply; save converts solid to file; failed removal retains old graph; stale save rejected; successful removal prunes history; recreation uses fresh ID; invalid YAML/computed target preserve previous graph."
+    },
+    {
+      "command": "temporary CLI subprocess probe (not retained)",
+      "result": "passed",
+      "establishes": "Empty folder has empty resource table; resource commands run with an invalid Vulkan driver path; create green resource renders exact green PPM pixels; invalid dimensions/color and duplicate create preserve config; extra Lua resource arguments fail; delete keeps EXR and recreation uses a different file; missing-file and nonempty-folder errors."
+    },
+    {
+      "command": "target/release/glaphica ../glaphica_test --smoke-test --stats",
+      "result": "passed",
+      "establishes": "Migrated user workspace opened on RTX 3090; presented initial frame, painted update, recreated swapchain. readback_bytes=0; no actual pen events injected."
+    }
+  ],
+  "migration": {
+    "path": "/home/sunastans/Code/glaphica_test",
+    "changes": "Only persistent resource declaration moved from Lua to glaphica.yaml; existing 640x400 dimensions, brush and display logic preserved."
+  },
+  "removed": "resource_catalog.rs described recursive EXR discovery and Lua creation, both removed APIs. Other retained tests migrated without adding a permanent suite.",
+  "limits": [
+    "Existing resource source/initializer changes require reopening.",
+    "Delete unregisters resource; EXR retained.",
+    "Multiple EXRs are not saved in one atomic transaction.",
+    "Simultaneous editing of one EXR in multiple application processes has no merge/conflict detection.",
+    "GUI resource table and independent E2E testing system remain unimplemented."
+  ],
+  "source_sha256": {
+    "README.md": "b6111ce457bbec7663702bd6078db4ced866f9b8287de04fea683ab06f576711",
+    "docs/abstraction-layers.md": "b05f80938183c76da85aabe4264969291533166f36b7600b9c623555492343d0",
+    "docs/design-principles.md": "ffbe66dbf365678502b6562da4a31ebfddb8015913f00abc81c74b00f855a46f",
+    "docs/lua-api.md": "753fa6c3b8aaba14c6f83a7b9ed6f1c97abbd88622b3d4130ee228c3d41003cf",
+    "glaphica-lua/src/lib.rs": "292d7a4c34e0d568176eb8fa417e0ad2304c6e470e22e12752f25af55f0bbcf9",
+    "glaphica-render/src/storage.rs": "bf630c49849de55750e53896152896b04abb4d3be5ca375f9d108f79c0a8b615",
+    "glaphica-render/src/stroke.rs": "314375fe390959d607c05ba29f1c2d7f82f59df6b74295d3aa468be80ef2041c",
+    "glaphica/Cargo.toml": "a0dad94f931df33f9821eef3413759c977ec6ec8d0b37d7fa2f34cd57f53dcbd",
+    "glaphica/examples/airbrush.lua": "6756e91064752e3debceee8a08996bd54aeee83afb4fd685d8ba33cee1c19a8c",
+    "glaphica/examples/eraser.lua": "21cf1d4a481ebd306cd7d8326e249f3b7ec8395b7cacd1e823bacb6f52d3d71d",
+    "glaphica/examples/feedback.lua": "99ff2332fbf4ea5e10c42dbcb5633ef75401806cf83fa3987fbf9ff4cb5cf5ab",
+    "glaphica/examples/flat.lua": "b77153a8e07fc4105aa454754b39b7fd4912dd16dc61a9401635235479b21748",
+    "glaphica/examples/logic.lua": "bce2509b19726d6b5f83a837b3d2ca44a1bb37a550ce1bf2ef30f02706d10bac",
+    "glaphica/examples/painting.lua": "997a39bb9476e553cb5f9d5fcea7b66267c45e792465c35733d082b839f583ca",
+    "glaphica/examples/scatter.lua": "1c12c3d8854d64377a11c37d45c8d7de4ac12da2aa5b213fb9b61f403d66799c",
+    "glaphica/examples/smudge.lua": "7c86b8a206057df7ae8b0b506d2b0381d109daca167d149414c30f98661e1bf1",
+    "glaphica/src/live_reload_tests.rs": "db95b714a83b26bd5c7608aaa4b6bc9559d1855637ecd633014454cc38c502c6",
+    "glaphica/src/main.rs": "0036f9de87da1e4d6c54916673d9b8493d406a824ea109c2f30ad6c4ff2821ca",
+    "glaphica/src/workspace.rs": "8f9d6e6d2aeae06119dbf62d119bc87c61331e620100e05a5b348ab20b94457a",
+    "glaphica/tests/brush_contracts.rs": "82ccd124e4eb091c4f8d7f24fa8d6e45aa36d5e60906ff28c6b343dfb7306a34",
+    "glaphica/tests/workspace.rs": "75ffc29c952eb0d6eea754f1990359d126289907937d9c23ab8859ac6ebfc769",
+    "glaphica/examples/glaphica.yaml": "9155ac67ad264d9561739bb681710fb541c94b9712bb02ff693fd7b014170cbd"
+  }
+}

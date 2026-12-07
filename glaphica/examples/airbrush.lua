@@ -1,5 +1,5 @@
 local tip = round_tip(128, 0)
-local canvas = resource("images/airbrush.exr", 384, 384)
+local canvas = resource("airbrush")
 local normal_ctx = render_ctx { mode = normal, opacity = 1 }
 
 local function on_dab(input)

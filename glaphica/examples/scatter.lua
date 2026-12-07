@@ -1,5 +1,5 @@
 local tip = round_tip(128, 0.8)
-local canvas = resource("images/brush-study.exr", 384, 384)
+local canvas = resource("brush-study")
 local normal_ctx = render_ctx { mode = normal, opacity = 1 }
 
 local function random(state)

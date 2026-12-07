@@ -10,8 +10,9 @@ const BLUE: Color = [0.0, 0.0, 1.0, 1.0];
 const GREEN: Color = [0.0, 1.0, 0.0, 1.0];
 const TRANSLUCENT_RED: Color = [0.25, 0.0, 0.0, 0.5];
 
-fn setup(script: &str) -> (Engine, Document) {
+fn setup(script: &str, width: u32, height: u32) -> (Engine, Document) {
     let mut engine = Engine::new().unwrap();
+    engine.resources.resource("canvas", width, height).unwrap();
     let document = Document::load(script, "brush-contract.lua", &mut engine.resources).unwrap();
     (engine, document)
 }
@@ -51,7 +52,7 @@ fn verify(engine: &Engine, frames: Vec<(GpuImage, Raster)>) {
 }
 
 const SMUDGE: &str = r#"
-local canvas=resource("canvas",18,2)
+local canvas=resource("canvas")
 local unit=solid(1,1,{1,1,1,1})
 local rc=render_ctx{mode=add,opacity=1}
 local function stroke(ctx)
@@ -82,7 +83,7 @@ return function(ctx) ctx.set_target(canvas);ctx.set_tool(stroke);return canvas e
 "#;
 
 fn smudge() {
-    let (mut engine, document) = setup(SMUDGE);
+    let (mut engine, document) = setup(SMUDGE, 18, 2);
     let mut original = Raster::new(18, 2).unwrap();
     original.set(0, 0, TRANSLUCENT_RED);
     for row in 0..2 {
@@ -146,7 +147,7 @@ fn resident_smudge_transports_premultiplied_rgba_and_resets_at_path_breaks() {
 }
 
 const AFFINE_ERASER: &str = r#"
-local canvas=resource("canvas",22,13)
+local canvas=resource("canvas")
 local function stroke(ctx)
     local mass=ctx:resource{size=ctx.target_size,initial="clear"}
     ctx.set_target(mass)
@@ -162,7 +163,7 @@ return function(ctx) ctx.set_target(canvas);ctx.set_tool(stroke);return canvas e
 "#;
 
 fn affine_eraser() {
-    let (mut engine, document) = setup(AFFINE_ERASER);
+    let (mut engine, document) = setup(AFFINE_ERASER, 22, 13);
     let original_color = [0.125, 0.25, 0.375, 0.5];
     let original = Raster {
         width: 22,
@@ -201,7 +202,7 @@ fn resident_affine_masked_eraser_preserves_premultiplication_and_stroke_opacity(
 }
 
 const READ_ISOLATION: &str = r#"
-local canvas=resource("canvas",1,1)
+local canvas=resource("canvas")
 local function stroke(ctx)
     local data=ctx:resource{size={3,1},initial="clear"}
     local function view(offset)
@@ -224,7 +225,7 @@ return function(ctx) ctx.set_target(canvas);ctx.set_tool(stroke);return canvas e
 "#;
 
 fn source_and_mask_isolation() {
-    let (mut engine, document) = setup(READ_ISOLATION);
+    let (mut engine, document) = setup(READ_ISOLATION, 1, 1);
     let original = Raster {
         width: 1,
         height: 1,

@@ -12,9 +12,7 @@ use mlua::{
 use glaphica_render::{
     geometry::{MeshMap, MeshVersion, Point, PointMapping},
     graph::{self, BlendMode, Image, Node},
-    storage::{
-        Color, ResourceId, ResourceInfo, ResourceStore, ResourceVersion, validate_dimensions,
-    },
+    storage::{Color, ResourceId, ResourceStore, ResourceVersion, validate_dimensions},
     stroke::{BrushInput, BrushPlan, Stamp, StrokePlan},
 };
 
@@ -122,7 +120,7 @@ fn gui(value: &Value) -> bool {
 }
 
 fn selected_resource(value: Value) -> mlua::Result<Option<ResourceId>> {
-    if gui(&value) {
+    if gui(&value) || value.is_nil() {
         return Ok(None);
     }
     match value {
@@ -276,42 +274,11 @@ fn target_maps(
 }
 
 impl Document {
-    pub fn load(source: &str, name: &str, resources: &mut ResourceStore) -> Result<Self, String> {
-        Self::load_with_resources(
-            source,
-            name,
-            resources,
-            |resources, name, size| match size {
-                Some((width, height)) => resources.resource(name, width, height),
-                None => resources
-                    .find(name)
-                    .ok_or_else(|| format!("unknown resource '{name}'")),
-            },
-            |resources| Ok(resources.catalog()),
-        )
+    pub fn load(source: &str, name: &str, resources: &ResourceStore) -> Result<Self, String> {
+        Self::load_lua(source, name, resources).map_err(|e| e.to_string())
     }
 
-    pub fn load_with_resources(
-        source: &str,
-        name: &str,
-        resources: &mut ResourceStore,
-        resolver: impl FnMut(&mut ResourceStore, &str, Option<(u32, u32)>) -> Result<ResourceId, String>,
-        catalog: impl FnMut(&ResourceStore) -> Result<Vec<ResourceInfo>, String>,
-    ) -> Result<Self, String> {
-        Self::load_lua(source, name, resources, resolver, catalog).map_err(|e| e.to_string())
-    }
-
-    fn load_lua(
-        source: &str,
-        name: &str,
-        resources: &mut ResourceStore,
-        mut resolver: impl FnMut(
-            &mut ResourceStore,
-            &str,
-            Option<(u32, u32)>,
-        ) -> Result<ResourceId, String>,
-        mut catalog: impl FnMut(&ResourceStore) -> Result<Vec<ResourceInfo>, String>,
-    ) -> mlua::Result<Self> {
+    fn load_lua(source: &str, name: &str, resources: &ResourceStore) -> mlua::Result<Self> {
         let lua = Lua::new_with(
             StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
             LuaOptions::default(),
@@ -329,7 +296,6 @@ impl Document {
                 Ok(VmState::Continue)
             },
         )?;
-        let staged = Rc::new(RefCell::new(resources.clone()));
         let globals = lua.globals();
         let versions = Rc::new(RefCell::new(resource_sizes(resources)));
         globals.set("GUI_SELECT", GuiSelect)?;
@@ -575,56 +541,38 @@ impl Document {
         context.set("tools", lua.create_table()?)?;
         let display = lua.scope(|scope| {
             bind_context(scope, &context)?;
-            let resolve = scope.create_function_mut(
-                |_, (name, w, h): (String, Option<u32>, Option<u32>)| {
-                    let size = match (w, h) {
-                        (None, None) => None,
-                        (Some(w), Some(h)) => Some((w, h)),
-                        _ => {
-                            return Err(error("resource needs both width and height, or neither"));
-                        }
+            globals.set(
+                "resource",
+                scope.create_function(|_, args: mlua::MultiValue| {
+                    if args.len() != 1 {
+                        return Err(error("resource expects exactly one string name"));
+                    }
+                    let Value::String(name) = &args[0] else {
+                        return Err(error("resource expects exactly one string name"));
                     };
-                    let id = resolver(&mut staged.borrow_mut(), &name, size).map_err(error)?;
-                    *versions.borrow_mut() = resource_sizes(&staged.borrow());
+                    let name = name.to_str()?;
+                    let id = resources.find(&name).ok_or_else(|| {
+                        error(format!(
+                            "unknown resource '{name}'; declare it in glaphica.yaml"
+                        ))
+                    })?;
                     Ok(LuaImage(graph::resource(id)))
-                },
+                })?,
             )?;
-            globals.set("resource", resolve.clone())?;
             globals.set(
                 "resources",
-                scope.create_function_mut(|lua, ()| {
+                scope.create_function(|lua, ()| {
                     let entries = lua.create_table()?;
-                    for (index, info) in catalog(&staged.borrow())
-                        .map_err(error)?
-                        .into_iter()
-                        .enumerate()
-                    {
+                    for (index, info) in resources.catalog().into_iter().enumerate() {
                         let entry = lua.create_table()?;
-                        entry.set("path", info.path)?;
-                        entry.set("loaded", info.id.is_some())?;
-                        entry.set("dirty", info.dirty)?;
-                        if let Some((width, height)) = info.size {
-                            entry.set("width", width)?;
-                            entry.set("height", height)?;
-                        }
-                        if let Some(id) = info.id {
-                            entry.set("image", LuaImage(graph::resource(id)))?;
-                        }
+                        entry.set("name", info.name)?;
+                        let (width, height) = info.size;
+                        entry.set("width", width)?;
+                        entry.set("height", height)?;
+                        entry.set("image", LuaImage(graph::resource(info.id)))?;
                         entries.raw_set(index + 1, entry)?;
                     }
                     Ok(entries)
-                })?,
-            )?;
-            context.set(
-                "resource",
-                scope.create_function(move |_, (_, spec): (Table, Table)| {
-                    let path: String = spec.get("path")?;
-                    let size: Option<Table> = spec.get("size")?;
-                    let (width, height) = match size {
-                        Some(size) => (Some(size.get::<u32>(1)?), Some(size.get::<u32>(2)?)),
-                        None => (None, None),
-                    };
-                    resolve.call::<AnyUserData>((path, width, height))
                 })?,
             )?;
             let render: Function = lua.load(source).set_name(name).eval()?;
@@ -635,15 +583,14 @@ impl Document {
         let target = selected_resource(target_value.clone())?;
         let tool: Value = context.get("tool")?;
         let gui_tool = gui(&tool);
-        let on_stroke = if gui_tool {
+        let on_stroke = if gui_tool || tool.is_nil() {
             None
         } else if let Value::Function(f) = tool {
             Some(f)
         } else {
             return Err(error("set_tool expects a function or GUI_SELECT"));
         };
-        let (width, height) =
-            graph::validate(&display, &staged.borrow().snapshot()).map_err(error)?;
+        let (width, height) = graph::validate(&display, &resources.snapshot()).map_err(error)?;
         let maps = match target {
             Some(id) => target_maps(
                 &display,
@@ -660,7 +607,6 @@ impl Document {
             .get::<Table>("tools")?
             .pairs()
             .collect::<mlua::Result<_>>()?;
-        *resources = staged.borrow().clone();
         Ok(Self {
             lua,
             on_stroke,

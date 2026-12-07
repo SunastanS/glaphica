@@ -9,9 +9,9 @@ pub type ResourceId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceInfo {
-    pub path: String,
-    pub id: Option<ResourceId>,
-    pub size: Option<(u32, u32)>,
+    pub name: String,
+    pub id: ResourceId,
+    pub size: (u32, u32),
     pub dirty: bool,
 }
 
@@ -256,17 +256,17 @@ impl ResourceStore {
         let mut entries: Vec<_> = self
             .names
             .iter()
-            .map(|(path, &id)| {
+            .map(|(name, &id)| {
                 let version = &self.versions[id];
                 ResourceInfo {
-                    path: path.clone(),
-                    id: Some(id),
-                    size: Some((version.width, version.height)),
+                    name: name.clone(),
+                    id,
+                    size: (version.width, version.height),
                     dirty: true,
                 }
             })
             .collect();
-        entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         entries
     }
 

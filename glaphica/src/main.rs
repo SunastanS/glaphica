@@ -1,5 +1,6 @@
 use glaphica::workspace::Workspace;
 use glaphica_lua::Document;
+mod commands;
 mod display;
 mod renderer;
 
@@ -7,7 +8,7 @@ mod renderer;
 mod live_reload_tests;
 
 use std::{
-    io::Write,
+    os::unix::net::UnixDatagram,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -34,7 +35,6 @@ use display::View;
 use renderer::Renderer;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const DEFAULT_SCRIPT: &str = include_str!("../examples/painting.lua");
 const SCRIPT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const PALETTE: [Color; 4] = [
     [0.03, 0.35, 0.62, 1.0],
@@ -46,7 +46,6 @@ const PALETTE: [Color; 4] = [
 #[derive(Default)]
 struct Options {
     workspace: Option<PathBuf>,
-    script: Option<PathBuf>,
     output: Option<PathBuf>,
     demo: bool,
     smoke: bool,
@@ -55,29 +54,23 @@ struct Options {
 }
 
 struct WatchedScript {
-    path: PathBuf,
     observed: std::result::Result<String, String>,
     pending: bool,
     deadline: Instant,
 }
 
 impl WatchedScript {
-    fn new(path: PathBuf, source: String) -> Self {
+    fn new(source: String) -> Self {
         Self {
-            path,
             observed: Ok(source),
             pending: false,
             deadline: Instant::now() + SCRIPT_POLL_INTERVAL,
         }
     }
 
-    fn read(&self) -> std::result::Result<String, String> {
-        std::fs::read_to_string(&self.path)
-            .map_err(|error| format!("{}: {error}", self.path.display()))
-    }
-
     fn poll(
         &mut self,
+        workspace: &Workspace,
         now: Instant,
         can_apply: bool,
     ) -> Option<std::result::Result<String, String>> {
@@ -85,7 +78,7 @@ impl WatchedScript {
             return None;
         }
         self.deadline = now + SCRIPT_POLL_INTERVAL;
-        let observed = self.read();
+        let observed = workspace.read();
         if observed != self.observed {
             self.observed = observed;
             self.pending = true;
@@ -97,8 +90,8 @@ impl WatchedScript {
         None
     }
 
-    fn read_now(&mut self) -> std::result::Result<String, String> {
-        self.observed = self.read();
+    fn read_now(&mut self, workspace: &Workspace) -> std::result::Result<String, String> {
+        self.observed = workspace.read();
         self.pending = false;
         self.observed.clone()
     }
@@ -112,8 +105,71 @@ fn main() -> Result<()> {
             "--workspace" if options.workspace.is_none() => {
                 options.workspace = Some(args.next().ok_or("--workspace needs a directory")?.into())
             }
-            "--script" => {
-                options.script = Some(args.next().ok_or("--script needs a Lua path")?.into())
+            "write" | "read" => {
+                let name = args.next().ok_or("read/write needs a resource name")?;
+                if args.next().is_some() {
+                    return Err("read/write takes one resource name".into());
+                }
+                let root = options
+                    .workspace
+                    .clone()
+                    .unwrap_or(std::env::current_dir()?)
+                    .canonicalize()?;
+                println!("{}", commands::send(&root, &argument, &name)?);
+                return Ok(());
+            }
+            "list-resources" | "create-resource" | "delete-resource" => {
+                let root = options
+                    .workspace
+                    .clone()
+                    .unwrap_or(std::env::current_dir()?);
+                let workspace = Workspace::new(root)?;
+                match argument.as_str() {
+                    "list-resources" => {
+                        if args.next().is_some() {
+                            return Err("list-resources takes no arguments".into());
+                        }
+                        workspace.list_resources()?;
+                    }
+                    "delete-resource" => {
+                        let name = args.next().ok_or("delete-resource needs a name")?;
+                        if args.next().is_some() {
+                            return Err("delete-resource takes one name".into());
+                        }
+                        workspace.delete_resource(&name)?;
+                    }
+                    _ => {
+                        let name = args.next().ok_or("create-resource needs a name")?;
+                        let (mut width, mut height) = (None, None);
+                        let mut color = [0.0; 4];
+                        while let Some(flag) = args.next() {
+                            let value =
+                                args.next().ok_or_else(|| format!("{flag} needs a value"))?;
+                            match flag.as_str() {
+                                "--width" => width = Some(value.parse()?),
+                                "--height" => height = Some(value.parse()?),
+                                "--color" => {
+                                    color = value
+                                        .split(',')
+                                        .map(str::parse)
+                                        .collect::<std::result::Result<Vec<f32>, _>>()?
+                                        .try_into()
+                                        .map_err(|_| "--color needs r,g,b,a")?
+                                }
+                                _ => return Err(format!("unknown resource option: {flag}").into()),
+                            }
+                        }
+                        workspace.create_resource(
+                            name,
+                            [
+                                width.ok_or("--width is required")?,
+                                height.ok_or("--height is required")?,
+                            ],
+                            color,
+                        )?;
+                    }
+                }
+                return Ok(());
             }
             "--headless" => {
                 options.output = Some(
@@ -128,11 +184,12 @@ fn main() -> Result<()> {
             "--smoke-test" => options.smoke = true,
             "--help" | "-h" => {
                 println!(
-                    "Glaphica [directory | --workspace directory | --script document.lua] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
+                    "Glaphica [directory | --workspace directory] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
                     Drag: paint | Middle drag: pan | Wheel: zoom | F: fit\n\
                     Esc: cancel | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: history\n\
                     1-4: color | [ ]: radius | R: retry Lua | L: list resources | Ctrl+S: save resources | S: export glaphica-export.ppm\n\
-                    Opens scripts/main.lua in the workspace (current directory by default). Empty directories are initialized."
+                    Opens glaphica.yaml in the workspace (current directory by default). Empty directories are initialized.\n\
+                    Glaphica directory list-resources | create-resource name --width W --height H [--color r,g,b,a] | delete-resource name | write name | read name"
                 );
                 return Ok(());
             }
@@ -144,9 +201,6 @@ fn main() -> Result<()> {
     }
     if options.smoke && options.output.is_some() {
         return Err("--smoke-test requires a window; do not combine it with --headless".into());
-    }
-    if options.workspace.is_some() && options.script.is_some() {
-        return Err("choose --workspace or --script, not both".into());
     }
     if options.save && options.output.is_none() {
         return Err("--save requires --headless; use Ctrl+S in the GUI".into());
@@ -243,7 +297,8 @@ fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), Str
 struct App {
     engine: Engine,
     document: Document,
-    workspace: Option<Workspace>,
+    workspace: Workspace,
+    commands: Option<UnixDatagram>,
     save_pending: bool,
     script: Option<WatchedScript>,
     script_status: String,
@@ -275,52 +330,34 @@ struct App {
 
 impl App {
     fn new(options: &Options) -> Result<Self> {
-        let (root, path) = if let Some(path) = &options.script {
-            let path = std::env::current_dir()?.join(path);
-            (path.parent().unwrap().to_owned(), path)
-        } else {
-            let root = options
-                .workspace
-                .clone()
-                .unwrap_or(std::env::current_dir()?);
-            std::fs::create_dir_all(&root)?;
-            let root = root.canonicalize()?;
-            let path = root.join("scripts/main.lua");
-            if !path.is_file() {
-                if std::fs::read_dir(&root)?.next().transpose()?.is_some() {
-                    return Err(format!(
-                        "workspace {} is not empty and has no scripts/main.lua entry",
-                        root.display()
-                    )
-                    .into());
-                }
-                std::fs::create_dir(root.join("scripts"))?;
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&path)?;
-                file.write_all(DEFAULT_SCRIPT.as_bytes())?;
-                eprintln!("Created {}", path.display());
-            }
-            (root, path)
-        };
-        let source = std::fs::read_to_string(&path)?;
+        let root = options
+            .workspace
+            .clone()
+            .unwrap_or(std::env::current_dir()?);
+        let mut workspace = Workspace::new(root)?;
+        workspace.claim()?;
+        let source = workspace.read()?;
         let mut engine = Engine::new()?;
         eprintln!("Glaphica backend: {}", engine.backend_name());
-        let mut workspace = Workspace::new(root)?;
-        let (document, frame) = workspace.load(&mut engine, &source, &path.to_string_lossy())?;
+        let (document, frame) = workspace.load(&mut engine, &source)?;
+        let commands = if options.output.is_none() {
+            Some(commands::listen(workspace.root())?)
+        } else {
+            None
+        };
         let view = View::fit(1100, 800, frame.dimensions());
         let script = options.output.is_none().then(|| {
             eprintln!(
-                "Watching {} — save in an external editor to update the GUI",
-                path.display()
+                "Watching Lua entry in {} — configuration is owned by this session",
+                workspace.root().display()
             );
-            WatchedScript::new(path, source)
+            WatchedScript::new(source)
         });
         let app = Self {
             engine,
             document,
-            workspace: Some(workspace),
+            workspace,
+            commands,
             save_pending: false,
             script,
             script_status: "Watching · save to update".into(),
@@ -354,33 +391,16 @@ impl App {
     }
 
     fn print_resources(&self) {
-        let entries = match &self.workspace {
-            Some(workspace) => workspace.catalog(&self.engine.resources),
-            None => Ok(self.engine.resources.catalog()),
-        };
-        match entries {
-            Ok(entries) => {
-                eprintln!("Glaphica resources — committed state; L in the window lists again:");
-                eprintln!("  {:<12} {:<14} Lua reference", "State", "Size");
-                for entry in entries {
-                    let state = if entry.id.is_none() {
-                        "on disk"
-                    } else if entry.dirty {
-                        "unsaved"
-                    } else {
-                        "saved"
-                    };
-                    let size = entry
-                        .size
-                        .map(|(width, height)| format!("{width} x {height}"))
-                        .unwrap_or_else(|| "not loaded".into());
-                    eprintln!(
-                        "  {state:<12} {size:<14} {}",
-                        resource_reference(&entry.path)
-                    );
-                }
-            }
-            Err(error) => eprintln!("Glaphica: resource listing failed: {error}"),
+        eprintln!("Glaphica resources — committed state; L in the window lists again:");
+        eprintln!("  {:<12} {:<14} Lua reference", "State", "Size");
+        for entry in self.workspace.catalog(&self.engine.resources) {
+            let state = if entry.dirty { "unsaved" } else { "saved" };
+            let (width, height) = entry.size;
+            let size = format!("{width} x {height}");
+            eprintln!(
+                "  {state:<12} {size:<14} {}",
+                resource_reference(&entry.name)
+            );
         }
     }
 
@@ -400,16 +420,8 @@ impl App {
 
     fn redraw(&self) {
         if let Some(renderer) = &self.renderer {
-            let script = self
-                .script
-                .as_ref()
-                .map(|script| script.path.display().to_string())
-                .unwrap_or_else(|| "builtin.lua".into());
-            let unsaved = if self
-                .workspace
-                .as_ref()
-                .is_some_and(|workspace| workspace.is_dirty(&self.engine.resources))
-            {
+            let script = self.workspace.root().display();
+            let unsaved = if self.workspace.is_dirty(&self.engine.resources) {
                 " • unsaved images"
             } else {
                 ""
@@ -594,16 +606,7 @@ impl App {
     }
 
     fn apply_script(&mut self, source: &str) -> std::result::Result<(), String> {
-        let name = self
-            .script
-            .as_ref()
-            .map(|script| script.path.to_string_lossy())
-            .unwrap_or("builtin.lua".into());
-        let (document, frame) =
-            self.workspace
-                .as_mut()
-                .unwrap()
-                .load(&mut self.engine, source, &name)?;
+        let (document, frame) = self.workspace.load(&mut self.engine, source)?;
         self.document = document;
         self.frame = frame;
         self.frame_dirty = false;
@@ -629,19 +632,79 @@ impl App {
         self.redraw();
     }
 
+    fn poll_commands(&mut self) {
+        let mut buffer = [0; 8192];
+        for _ in 0..8 {
+            let Some(socket) = &self.commands else {
+                return;
+            };
+            let (count, sender) = match socket.recv_from(&mut buffer) {
+                Ok(request) => request,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+                Err(e) => {
+                    eprintln!("Glaphica command receive failed: {e}");
+                    return;
+                }
+            };
+            let Some(path) = sender.as_pathname() else {
+                continue;
+            };
+            let result = serde_yaml_ng::from_slice::<(String, String)>(&buffer[..count])
+                .map_err(|e| e.to_string())
+                .and_then(|(operation, name)| {
+                    if self.left || self.engine.is_active() {
+                        return Err(
+                            "finish or cancel the current stroke before synchronizing a resource"
+                                .into(),
+                        );
+                    }
+                    match operation.as_str() {
+                        "write" => {
+                            self.workspace.save(&self.engine, Some(&name))?;
+                        }
+                        "read" => {
+                            self.frame = self.workspace.read_resource(
+                                &mut self.engine,
+                                &self.document.image,
+                                &name,
+                            )?;
+                            self.frame_dirty = false;
+                            self.break_input();
+                        }
+                        _ => return Err(format!("unknown resource command: {operation}")),
+                    }
+                    self.status = format!("{operation} resource {name}");
+                    self.redraw();
+                    Ok(self.status.clone())
+                });
+            let reply = match result {
+                Ok(message) => format!("OK\n{message}"),
+                Err(error) => format!("ERR\n{error}"),
+            };
+            if let Err(e) = self
+                .commands
+                .as_ref()
+                .unwrap()
+                .send_to(reply.as_bytes(), path)
+            {
+                eprintln!("Glaphica command reply failed: {e}");
+            }
+        }
+    }
+
     fn poll_script(&mut self, now: Instant) {
         let can_apply = !self.engine.is_active() && !self.left;
         if let Some(source) = self
             .script
             .as_mut()
-            .and_then(|script| script.poll(now, can_apply))
+            .and_then(|script| script.poll(&self.workspace, now, can_apply))
         {
             self.script_result(source);
         }
     }
 
     fn save_workspace(&mut self) -> std::result::Result<(), String> {
-        let count = self.workspace.as_mut().unwrap().save(&self.engine)?;
+        let count = self.workspace.save(&self.engine, None)?;
         self.status = if count == 0 {
             "Images already saved".into()
         } else {
@@ -715,8 +778,8 @@ impl App {
                 let source = self
                     .script
                     .as_mut()
-                    .map(WatchedScript::read_now)
-                    .unwrap_or_else(|| Ok(DEFAULT_SCRIPT.into()));
+                    .map(|watch| watch.read_now(&self.workspace))
+                    .unwrap_or_else(|| self.workspace.read());
                 self.script_result(source);
             }
             KeyCode::KeyS => {
@@ -951,6 +1014,7 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         let now = Instant::now();
+        self.poll_commands();
         self.poll_script(now);
         if let Err(error) = self.flush_save() {
             self.edit_error(error);

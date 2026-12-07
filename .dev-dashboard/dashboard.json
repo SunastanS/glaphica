@@ -5,7 +5,7 @@
     "name": "Glaphica · 开发仪表盘",
     "goal": "面向懂一些脚本语言的画师：以 Lua 插件提供高自由度的绘画体验，保持极简内核。",
     "mode": "live",
-    "updated_at": "2026-11-15T17:12:35+08:00",
+    "updated_at": "2026-11-15T18:01:09+08:00",
     "freshness_hours": 72,
     "source_ref": "9031f30 + workspace entry + winit 0.31 beta / Lua pressure and speed"
   },
@@ -22,13 +22,14 @@
     ]
   },
   "focus": {
-    "summary": "已修复零压感导致整笔中断：Rust 接受零半径为空绘制，连续两笔与定时 dab 检查通过。",
+    "summary": "按用户修正由 Glaphica 独占配置；会话级文件锁与 read/write 显式资源同步已实现，Lua 继续热加载。",
     "item_ids": [
-      "device-workflow",
-      "dab-logic"
+      "author-workflow",
+      "project-roundtrip",
+      "lua-tools-ui"
     ],
-    "next_action": "用原 Lua 压感脚本继续 XP-Pen 试画，确认连续落笔体验。",
-    "observed_at": "2026-11-15T17:12:35+08:00"
+    "next_action": "review 显式读写和会话所有权；运行中的资源目录 GUI 后续设计。",
+    "observed_at": "2026-11-15T18:01:09+08:00"
   },
   "streams": [
     {
@@ -95,7 +96,7 @@
           "status": "verify",
           "owner": "Codex",
           "next_action": "按当前实现 review；测试系统由用户后续独立设计。",
-          "note": "八个示例和接口文档已迁移；Vulkan 上现存热重载、资源目录检查通过，实际画师编写体验待反馈。 工作区以 scripts/main.lua 为入口；空目录初始化，非空缺入口拒绝。已通过独立进程保存重开检查。",
+          "note": "glaphica.yaml 启动时接受，运行时不热加载外部配置；当前 Lua 入口仍支持失败回退和笔间重载。编辑器通过 glaphica.yaml.lock 独占会话，read/write CLI 操作运行时资源。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -145,6 +146,20 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-15T16:16:25+08:00"
+            },
+            {
+              "label": "资源配置、CLI 与热加载生命周期运行记录；临时检查已删除",
+              "ref": "evidence/resource-config-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T17:44:01+08:00"
+            },
+            {
+              "label": "会话锁、显式资源同步与真实 CLI/GUI 进程检查",
+              "ref": "evidence/explicit-resource-sync-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T18:01:09+08:00"
             }
           ]
         }
@@ -467,8 +482,8 @@
           "weight": 1,
           "status": "doing",
           "owner": "Codex",
-          "next_action": "继续设计资源表 GUI。",
-          "note": "doc/stroke 均支持 target/tool；doc 可设 GUI_SELECT，Rust 提供解析入口。资源表 GUI 尚未实现。",
+          "next_action": "资源 GUI 暂缓，继续按用户指定组件推进。",
+          "note": "doc/stroke target/tool 与 GUI_SELECT 保留；doc 可只显示图像。新增 read/write 通过 Unix socket 操作已有编辑器。create/delete 目录命令暂要求关闭编辑器，资源 GUI 后续设计。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -497,6 +512,20 @@
               "kind": "review",
               "result": "observed",
               "observed_at": "2026-11-15T16:06:36+08:00"
+            },
+            {
+              "label": "资源配置、CLI 与热加载生命周期运行记录；临时检查已删除",
+              "ref": "evidence/resource-config-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T17:44:01+08:00"
+            },
+            {
+              "label": "会话锁、显式资源同步与真实 CLI/GUI 进程检查",
+              "ref": "evidence/explicit-resource-sync-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T18:01:09+08:00"
             }
           ]
         },
@@ -547,7 +576,7 @@
           "status": "done",
           "owner": "Codex",
           "next_action": "保持保存版本与历史版本一致，跨会话只恢复已保存像素。",
-          "note": "保存等待笔画结束，取消预览不落盘；撤销重做与已保存版本身份判断一致。撤销栈和临时颜料不跨会话保存。",
+          "note": "笔触提交与显式 read 共享资源版本发布/历史逻辑。read 是可撤销替换；失败读取不发布版本；undo/redo 与最后同步版本的标记一致。历史不跨会话保存。",
           "evidence": [
             {
               "label": "已复核此前通过记录及当前实现；不是本次重跑",
@@ -576,6 +605,20 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:27:13+08:00"
+            },
+            {
+              "label": "资源配置、CLI 与热加载生命周期运行记录；临时检查已删除",
+              "ref": "evidence/resource-config-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T17:44:01+08:00"
+            },
+            {
+              "label": "会话锁、显式资源同步与真实 CLI/GUI 进程检查",
+              "ref": "evidence/explicit-resource-sync-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T18:01:09+08:00"
             }
           ]
         },
@@ -587,7 +630,7 @@
           "status": "done",
           "owner": "Codex",
           "next_action": "用真实作品试用保存和重开；关闭前按 Ctrl+S，后续依据使用反馈扩展。",
-          "note": "已完成用户认可的初版契约：相对路径绑定 Resource、EXR HALF 无损保存、独立进程恢复相同画面。Lua 由编辑器保存；热重载保留内存笔迹，Ctrl+S 只保存改变的提交版本，包括已移除脚本引用的资源。不保存撤销历史与临时状态；插件包装仍后置。 工作区以 scripts/main.lua 为入口；空目录初始化，非空缺入口拒绝。已通过独立进程保存重开检查。",
+          "note": "配置 solid 可编辑，write 或脏保存生成 EXR；read 显式采用磁盘内容并可撤销，尺寸不匹配/损坏保留当前内容。内存领先磁盘是正常状态，每笔不落盘。会话锁阻止另一编辑器写入，崩溃后自动释放；多文件没有整体回滚。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -616,6 +659,20 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-15T16:16:25+08:00"
+            },
+            {
+              "label": "资源配置、CLI 与热加载生命周期运行记录；临时检查已删除",
+              "ref": "evidence/resource-config-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T17:44:01+08:00"
+            },
+            {
+              "label": "会话锁、显式资源同步与真实 CLI/GUI 进程检查",
+              "ref": "evidence/explicit-resource-sync-2026-11-15.json",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-11-15T18:01:09+08:00"
             }
           ]
         },
@@ -1325,6 +1382,30 @@
       "item_ids": [
         "device-workflow",
         "dab-logic"
+      ]
+    },
+    {
+      "id": "change-resource-config-2026-11-15",
+      "at": "2026-11-15T17:44:01+08:00",
+      "kind": "progress",
+      "summary": "用户确认 Rust 管理持久资源、YAML 入口与可编辑配置 solid。先提交 43f7a6c，再实现配置、CLI、Lua 名称引用和候选热加载；删除旧目录发现/隐式创建路径，迁移示例与测试工作区。原有检查、临时生命周期/CLI 检查及窗口 smoke 通过，未新增永久测试或变更验收基线。",
+      "item_ids": [
+        "author-workflow",
+        "project-roundtrip",
+        "lua-tools-ui",
+        "stroke-history"
+      ]
+    },
+    {
+      "id": "change-explicit-resource-sync-2026-11-15",
+      "at": "2026-11-15T18:01:09+08:00",
+      "kind": "progress",
+      "summary": "用户要求 Glaphica 独占配置变更、read/write 显式同步，并提出 glaphica.yaml.lock。已改为会话级 OS 文件锁，停止配置热加载，保留 Lua 热加载；同步命令由运行中的编辑器执行，read 可撤销。真实 GUI/CLI 同步、失败读取保留内容及崩溃释放锁检查通过；临时检查已移除。",
+      "item_ids": [
+        "author-workflow",
+        "project-roundtrip",
+        "lua-tools-ui",
+        "stroke-history"
       ]
     }
   ],

@@ -1,0 +1,39 @@
+{
+  "observed_at": "2026-11-15T18:01:09+08:00",
+  "contract": "Session-owned configuration; glaphica.yaml.lock holds an OS file lock for editor lifetime. Lua-only hot reload. read/write synchronize named resources through the live editor.",
+  "checks": [
+    {
+      "command": "cargo test --workspace -- --include-ignored",
+      "result": "passed",
+      "establishes": "Retained Vulkan resource roundtrip, painting/history and Lua reload checks still pass. Fixtures now declare their complete resource table at startup and release session ownership before reopening."
+    },
+    {
+      "command": "temporary_explicit_sync_probe (removed)",
+      "result": "passed",
+      "establishes": "Active stroke rejects resource I/O; read of solid restores initial content as undoable edit; undo/redo saved markers follow versions; external invalid YAML does not stop Lua reload or explicit write; corrupt EXR read retains original version; explicit write restores a clean version; reopening restores saved pixels."
+    },
+    {
+      "command": "temporary real-GUI CLI subprocess probe (removed)",
+      "result": "passed",
+      "establishes": "A release GUI process painted a demo; another process executed write/read over Unix socket. A separately created green EXR was read, then a corrupt file failed to read; explicit write followed by rendering a separate inspection workspace yielded exactly green pixels. Wrong-size read also retained green pixels. Second editor and delete-resource were refused while locked. Invalid external YAML was ignored and overwritten by session configuration on explicit write. SIGKILL released the OS lock despite the retained lock file; a new headless process reopened successfully."
+    },
+    {
+      "command": "cargo check --workspace --all-targets; git diff --check",
+      "result": "passed"
+    }
+  ],
+  "limits": [
+    "create-resource/delete-resource currently require the editor to be closed; list-resources reads persisted metadata, L lists live state.",
+    "IPC currently uses Unix sockets.",
+    "Busy-stroke checks were exercised through App/Workspace methods, without injecting physical pen events.",
+    "Single-file replacement is atomic; multi-resource saving has no whole-workspace rollback.",
+    "Ordinary editors do not obey the advisory lock; configuration changes outside Glaphica during a session are unsupported."
+  ],
+  "source_sha256": {
+    "glaphica/src/main.rs": "df350b5615f3bc205acd66a81544712123bea78f822ebfe58ca44c08235cfb24",
+    "glaphica/src/commands.rs": "e86afdbdf9e9e459292522fa609b2f03c6f0c46571e42fec80e769244a4f0481",
+    "glaphica/src/workspace.rs": "a2c873fc5d28765a8036595f0ebbc029e11ac6c6423c8d3ff20ffc9db2fa90b7",
+    "glaphica-render/src/stroke.rs": "2e330ead67e7fe92bb456658dc75905d755e1d302fd768dcc009ac8cecc98429",
+    "glaphica-render/src/storage.rs": "2e5fee78c8624dc3291e8e579fa75a101d2eca29710cd347412d8f40adf4b8fa"
+  }
+}

@@ -376,14 +376,31 @@ impl Engine {
     pub fn commit(&mut self) -> Result<bool, String> {
         let active = self.active.take().ok_or("there is no active stroke")?;
         let after = active.version(&self.gpu)?;
-        if Arc::ptr_eq(&after, &active.original) || after == active.original {
+        self.publish_edit(active.plan.target, active.original, after)
+    }
+
+    pub fn edit_resource(
+        &mut self,
+        target: ResourceId,
+        after: Arc<ResourceVersion>,
+    ) -> Result<bool, String> {
+        self.publish_edit(target, self.resources.get(target)?, after)
+    }
+
+    fn publish_edit(
+        &mut self,
+        target: ResourceId,
+        before: Arc<ResourceVersion>,
+        after: Arc<ResourceVersion>,
+    ) -> Result<bool, String> {
+        if Arc::ptr_eq(&after, &before) || after == before {
             return Ok(false);
         }
-        self.resources.publish(active.plan.target, after.clone())?;
+        self.resources.publish(target, after.clone())?;
         self.history.truncate(self.history_cursor);
         self.history.push(HistoryEntry {
-            target: active.plan.target,
-            before: active.original,
+            target,
+            before,
             after,
         });
         self.history_cursor = self.history.len();

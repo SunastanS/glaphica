@@ -1,5 +1,5 @@
 local tip = round_tip(128, 0.85)
-local canvas = resource("images/feedback.exr", 384, 384)
+local canvas = resource("feedback")
 local normal_ctx = render_ctx { mode = normal, opacity = 1 }
 
 local function on_dab(input)

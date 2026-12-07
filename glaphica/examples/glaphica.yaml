@@ -1,0 +1,23 @@
+script:
+  main: painting.lua
+resources:
+  ink:
+    solid:
+      size: [256, 320]
+      color: [0, 0, 0, 0]
+  airbrush:
+    solid:
+      size: [384, 384]
+      color: [0, 0, 0, 0]
+  feedback:
+    solid:
+      size: [384, 384]
+      color: [0, 0, 0, 0]
+  logic:
+    solid:
+      size: [384, 384]
+      color: [0, 0, 0, 0]
+  brush-study:
+    solid:
+      size: [384, 384]
+      color: [0, 0, 0, 0]

@@ -1,5 +1,5 @@
 local tip = round_tip(128, 1)
-local canvas = resource("images/ink.exr", 256, 320)
+local canvas = resource("ink")
 local normal_ctx = render_ctx { mode = normal, opacity = 1 }
 
 local function on_dab(input)

@@ -12,7 +12,7 @@ const CLEAR: &str = "0,0,0,0";
 fn source(brush: &str, paper: &str) -> String {
     format!(
         r#"
-local canvas = resource("images/canvas.exr", 4, 2)
+local canvas = resource("canvas")
 local rc = render_ctx {{mode=normal,opacity=1}}
 local function stroke(ctx)
     local paint = ctx:resource {{size=ctx.target_size,initial="clear"}}
@@ -44,6 +44,7 @@ impl ScriptFile {
         ));
         std::fs::create_dir(&directory).unwrap();
         let file = Self(directory.join("drawing.lua"));
+        std::fs::write(directory.join("glaphica.yaml"), "script:\n  main: drawing.lua\nresources:\n  canvas:\n    solid:\n      size: [4, 2]\n      color: [0, 0, 0, 0]\n").unwrap();
         file.write(source);
         file
     }
@@ -54,7 +55,7 @@ impl ScriptFile {
 
     fn app(&self) -> App {
         App::new(&Options {
-            script: Some(self.0.clone()),
+            workspace: Some(self.0.parent().unwrap().to_owned()),
             ..Options::default()
         })
         .unwrap()
@@ -124,7 +125,7 @@ fn edit_transaction() {
     assert!(app.engine.redo().unwrap());
     let valid_graph = app.document.image.clone();
 
-    file.write("resource('images/discarded.exr', 1, 1); error('broken script')");
+    file.write("error('broken script')");
     poll(&mut app);
     poll(&mut app);
     assert!(app.script_status.contains("broken script"));
@@ -236,17 +237,23 @@ fn edits_during_a_stroke_wait_and_only_the_latest_version_survives_commit_or_can
 fn queued_workspace_save_waits_for_commit_or_cancel_and_does_not_rewrite_lua() {
     let script = source(RED, CLEAR);
     let file = ScriptFile::new(&script);
-    let image = file.0.parent().unwrap().join("images/canvas.exr");
+    let images = file.0.parent().unwrap().join("images");
     let mut app = file.app();
     app.modifiers = ModifiersState::CONTROL;
     press(&mut app, 0.5);
     app.key(KeyCode::KeyS).unwrap();
     assert!(
-        !image.exists(),
+        !images.exists(),
         "a save during painting must wait for the stroke boundary"
     );
     release(&mut app);
     app.flush_save().unwrap();
+    let image = std::fs::read_dir(images)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     let committed = std::fs::read(&image).unwrap();
 
     press(&mut app, 1.5);
@@ -256,6 +263,7 @@ fn queued_workspace_save_waits_for_commit_or_cancel_and_does_not_rewrite_lua() {
     assert_eq!(std::fs::read(&image).unwrap(), committed);
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), script);
 
+    drop(app);
     let mut reopened = file.app();
     assert_eq!(pixel(&mut reopened, 0), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(pixel(&mut reopened, 1), [0.0; 4]);

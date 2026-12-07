@@ -3,7 +3,7 @@
 实现入口：`glaphica-lua`。文档源码返回 doc render function；doc / stroke 函数均接收上下文并返回 Image，dab 函数返回操作列表。旧 `edit`、`on_stroke` 返回表、`ctx.temporary`、`ctx.stamp` 和 Lua `over` 已移除。
 
 ```lua
-local canvas = resource("images/canvas.exr", 384, 384)
+local canvas = resource("canvas")
 local tip = round_tip(128, 0.8)
 local normal_ctx = render_ctx { mode = normal, opacity = 1 }
 
@@ -45,7 +45,7 @@ return render_doc
 | StrokeContext | `input` 或本次创建的临时 Resource | dab function | `input`、`original`、`target_size`、`radius_scale`、`color`、`mapping`、`state`、`spacing`、可选 `interval` |
 | DabInput | 从 stroke 绑定取得，操作无需指定 | — | `pos`、`pressure`、`speed`、`amount`、`start`、`state` |
 
-`set_target(value)`、`set_tool(value)` 使用点号；`ctx:resource(spec)` 使用冒号。setter 更新上下文中的同名字段，同次构图中最后一次设置生效；构图返回后 setter 与资源创建函数失效。doc / stroke 必须分别提供 target、tool。不绘制的 dab 可以返回空列表。
+`set_target(value)`、`set_tool(value)` 使用点号；`ctx:resource(spec)` 使用冒号。setter 更新上下文中的同名字段，同次构图中最后一次设置生效；构图返回后 setter 与资源创建函数失效。doc 可省略 target/tool，仅显示图像；stroke 必须提供二者。不绘制的 dab 可以返回空列表。
 
 - `input` 是 Rust 已解析的文档目标 Resource；`original` 是笔前图像。读取 `input` 可反馈上一 dab 的完整编辑结果。
 - `target_size` 是 `{width, height}`；临时资源也可使用其他合法尺寸。创建与赋予目标角色分别进行。
@@ -56,7 +56,9 @@ return render_doc
 
 ## 资源与 GUI_SELECT
 
-持久资源沿用 `resource(path, width?, height?)` 和 `resources()`，仅在文档加载期间可用。doc 也提供 `ctx:resource {path=..., size={width,height}}`；省略 size 表示读取已有资源。stroke 创建使用 `ctx:resource {size=..., initial="clear"}`，不接收路径或目标角色参数。
+持久资源由 Rust 工作区管理，来自 `glaphica.yaml`。`resource("name")` 严格只接收一个名称；未知名称报错。`resources()` 返回按名称排序的 `{name, width, height, image}` 列表。二者仅在 doc 加载期间可用，doc 不再提供资源创建函数。stroke 仍使用 `ctx:resource {size=..., initial="clear"}` 创建临时资源。
+
+配置中的 `solid` 初始化为真实可编辑资源，可传给 `set_target`，绘制后保存为 EXR。Lua `solid()` 构造图像节点，不能作为目标。持久资源显式读写、保存和命令详见 [工作区说明](../README.md#配置资源与热加载)。
 
 ```lua
 local function render_doc(ctx)

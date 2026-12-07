@@ -36,6 +36,10 @@ Resource rely graph 与 render graph 是不同粒度的图；它不是排在 GPU
 “每笔开始时分配”和“每个 dab 渲染”描述的是上层调用时机；相同 IR 指令也用于启动、重载、
 后台更新或导出。IR 不根据这些时机改变语义。
 
+## 工作区资源归属
+
+Rust 工作区读取 `glaphica.yaml` 的脚本入口与持久资源表，负责创建、保存、删除登记和资源身份。Lua doc 通过 `resource(name)` 引用已有资源，不创建持久资源。配置 solid 初始化为可编辑资源；Lua solid 是 render graph 节点。stroke 上下文创建的临时资源仍随本笔生命周期释放。资源名、文件路径和 render graph 节点身份分别管理。工作区会话持有 glaphica.yaml.lock 文件锁并独占配置；笔触提交只更新运行时版本，read/write 显式完成磁盘同步。配置不热加载，Lua 图仍可重建；同步命令属于宿主资源管理，不进入 Lua 图或 GPU IR。
+
 ## 3. 图像、资源和存储的区别
 
 - 资源：可被引用的图像身份，例如 A、B、W；具有尺寸和图像数据的含义。
