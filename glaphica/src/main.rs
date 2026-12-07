@@ -1,8 +1,9 @@
-use glaphica::workspace::Workspace;
+use glaphica::{interface::Panel, workspace::Workspace};
 use glaphica_lua::Document;
 mod commands;
 mod display;
 mod renderer;
+mod overlay;
 
 #[cfg(test)]
 mod live_reload_tests;
@@ -53,6 +54,23 @@ struct Options {
     save: bool,
 }
 
+fn install_panel_font(gui: &egui::Context) -> Result<()> {
+    let font = std::process::Command::new("fc-match")
+        .args(["--format", "%{index}\n%{file}", "sans-serif"])
+        .output()?;
+    let descriptor = std::str::from_utf8(&font.stdout)?;
+    let (index, path) = descriptor.split_once('\n').ok_or("Fontconfig found no UI font")?;
+    let mut data = egui::FontData::from_owned(std::fs::read(path)?);
+    data.index = index.parse()?;
+    let mut fonts = egui::FontDefinitions::empty();
+    fonts.font_data.insert("system".into(), data.into());
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.insert(family, vec!["system".into()]);
+    }
+    gui.set_fonts(fonts);
+    Ok(())
+}
+
 struct WatchedScript {
     observed: std::result::Result<String, String>,
     pending: bool,
@@ -70,7 +88,7 @@ impl WatchedScript {
 
     fn poll(
         &mut self,
-        workspace: &Workspace,
+        read: impl FnOnce() -> std::result::Result<String, String>,
         now: Instant,
         can_apply: bool,
     ) -> Option<std::result::Result<String, String>> {
@@ -78,7 +96,7 @@ impl WatchedScript {
             return None;
         }
         self.deadline = now + SCRIPT_POLL_INTERVAL;
-        let observed = workspace.read();
+        let observed = read();
         if observed != self.observed {
             self.observed = observed;
             self.pending = true;
@@ -302,6 +320,14 @@ struct App {
     save_pending: bool,
     script: Option<WatchedScript>,
     script_status: String,
+    panel: Option<Panel>,
+    gui: egui::Context,
+    gui_input: egui::RawInput,
+    panel_right: f32,
+    panel_drag: bool,
+    gui_repaint: Option<Instant>,
+    gui_start: Instant,
+    ui_script: Option<WatchedScript>,
     frame: GpuImage,
     frame_dirty: bool,
     view: View,
@@ -353,6 +379,26 @@ impl App {
             );
             WatchedScript::new(source)
         });
+        let gui = egui::Context::default();
+        let mut panel = None;
+        let mut ui_script = None;
+        if options.output.is_none() {
+            install_panel_font(&gui)?;
+            let source = workspace.ui_source();
+            match source.as_ref().map_err(Clone::clone).and_then(|text| {
+                Panel::load(text).map_err(|e| e.to_string())
+            }) {
+                Ok(instance) => panel = Some(instance),
+                Err(error) => eprintln!("Glaphica UI: {error}"),
+            }
+            if workspace.has_ui_script() {
+                ui_script = Some(WatchedScript {
+                    observed: source,
+                    pending: false,
+                    deadline: Instant::now() + SCRIPT_POLL_INTERVAL,
+                });
+            }
+        }
         let app = Self {
             engine,
             document,
@@ -360,6 +406,14 @@ impl App {
             commands,
             save_pending: false,
             script,
+            panel,
+            gui,
+            gui_input: egui::RawInput::default(),
+            panel_right: 0.0,
+            panel_drag: false,
+            gui_repaint: None,
+            gui_start: Instant::now(),
+            ui_script,
             script_status: "Watching · save to update".into(),
             frame,
             frame_dirty: false,
@@ -388,6 +442,82 @@ impl App {
         };
         app.print_resources();
         Ok(app)
+    }
+
+    fn panel_event(&mut self, event: &WindowEvent) -> bool {
+        let Some(renderer) = &self.renderer else { return false };
+        if self.panel.is_none() { return false; }
+        let scale = renderer.window().scale_factor() as f32 * self.gui.zoom_factor();
+        let modifiers = egui::Modifiers {
+            ctrl: self.modifiers.control_key(), command: self.modifiers.control_key(),
+            alt: self.modifiers.alt_key(), shift: self.modifiers.shift_key(), ..Default::default()
+        };
+        let events = &mut self.gui_input.events;
+        let canvas_drag = self.left || self.middle;
+        let consumed = match event {
+            WindowEvent::PointerMoved {position, ..} if !canvas_drag => {
+                let pos = egui::pos2(position.x as f32, position.y as f32) / scale;
+                events.push(egui::Event::PointerMoved(pos));
+                if pos.x < self.panel_right || self.panel_drag {
+                    self.cursor = [position.x as f32, position.y as f32];
+                }
+                pos.x < self.panel_right || self.panel_drag
+            }
+            WindowEvent::PointerButton {position, button, state, ..} if !canvas_drag => {
+                let pos = egui::pos2(position.x as f32, position.y as f32) / scale;
+                let over = pos.x < self.panel_right;
+                let pressed = *state == ElementState::Pressed;
+                if !over && !self.panel_drag && pressed {
+                    self.gui.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+                }
+                let primary = matches!(button, ButtonSource::Mouse(MouseButton::Left) | ButtonSource::TabletTool { button: TabletToolButton::Contact, .. });
+                if primary && (over || self.panel_drag) {
+                    events.push(egui::Event::PointerMoved(pos));
+                    events.push(egui::Event::PointerButton {pos, button: egui::PointerButton::Primary, pressed, modifiers});
+                    self.panel_drag = pressed;
+                    true
+                } else { over }
+            }
+            WindowEvent::MouseWheel {delta,..} if !canvas_drag && self.cursor[0] / scale < self.panel_right => {
+                let (unit,delta) = match delta {
+                    MouseScrollDelta::LineDelta(x,y) => (egui::MouseWheelUnit::Line, egui::vec2(*x,*y)),
+                    MouseScrollDelta::PixelDelta(p) => (egui::MouseWheelUnit::Point, egui::vec2(p.x as f32,p.y as f32)/scale),
+                    _ => return true,
+                };
+                events.push(egui::Event::MouseWheel {unit,delta,phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown, modifiers});
+                true
+            }
+            WindowEvent::KeyboardInput {event,..} if self.gui.egui_wants_keyboard_input() => {
+                use winit::keyboard::Key;
+                let key = match &event.logical_key {
+                    Key::Character(text) => egui::Key::from_name(text),
+                    Key::Named(key) => egui::Key::from_name(&format!("{key:?}")),
+                    _ => None,
+                };
+                let pressed = event.state == ElementState::Pressed;
+                if let Some(key) = key {
+                    events.push(egui::Event::Key {key, physical_key: None, pressed, repeat: event.repeat, modifiers});
+                }
+                if pressed && !modifiers.command && let Some(text) = &event.text && !text.chars().any(char::is_control) {
+                    events.push(egui::Event::Text(text.to_string()));
+                }
+                true
+            }
+            WindowEvent::PointerLeft {..} => {
+                events.push(egui::Event::PointerGone);
+                false
+            }
+            WindowEvent::Focused(focus) => {
+                self.gui_input.focused = *focus;
+                events.push(egui::Event::WindowFocused(*focus));
+                if !focus { self.panel_drag = false; }
+                false
+            }
+            _ => return false,
+        };
+        renderer.window().request_redraw();
+        consumed
     }
 
     fn print_resources(&self) {
@@ -693,11 +823,22 @@ impl App {
     }
 
     fn poll_script(&mut self, now: Instant) {
+        if let Some(source) = self.ui_script.as_mut().and_then(|watch| {
+            watch.poll(|| self.workspace.ui_source(), now, true)
+        }) {
+            match source.and_then(|text| Panel::load(&text).map_err(|e| e.to_string())) {
+                Ok(instance) => {
+                    self.panel = Some(instance);
+                    self.redraw();
+                }
+                Err(error) => eprintln!("Glaphica UI: {error}"),
+            }
+        }
         let can_apply = !self.engine.is_active() && !self.left;
         if let Some(source) = self
             .script
             .as_mut()
-            .and_then(|script| script.poll(&self.workspace, now, can_apply))
+            .and_then(|script| script.poll(|| self.workspace.read(), now, can_apply))
         {
             self.script_result(source);
         }
@@ -823,6 +964,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if self.panel_event(&event) { return; }
         let result = match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
@@ -841,7 +983,28 @@ impl ApplicationHandler for App {
                 }
                 let mut presented = false;
                 if let Some(renderer) = &mut self.renderer {
-                    let result = renderer.draw(&self.frame, self.view.scale, self.view.offset);
+                    let scale = renderer.window().scale_factor() as f32;
+                    let size = renderer.window().surface_size();
+                    let mut input = self.gui_input.take();
+                    input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(scale);
+                    input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO,
+                        egui::vec2(size.width as f32, size.height as f32)/(scale*self.gui.zoom_factor())));
+                    input.time = Some(self.gui_start.elapsed().as_secs_f64());
+                    let output = self.gui.run_ui(input, |ui| {
+                        if let Some(panel) = &mut self.panel {
+                            let response = egui::Panel::left("resources").exact_size(210.0).resizable(false).show(ui, |ui| {
+                                egui::ScrollArea::vertical().show(ui, |ui| {
+                                    if let Err(error) = panel.frame(ui, &self.workspace, &mut self.document, &self.engine.resources) {
+                                        ui.colored_label(egui::Color32::LIGHT_RED, error);
+                                    }
+                                });
+                            });
+                            self.panel_right = response.response.rect.right();
+                        }
+                    });
+                    self.gui_repaint = Instant::now().checked_add(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
+                    let meshes = self.gui.tessellate(output.shapes, output.pixels_per_point);
+                    let result = renderer.draw(&self.frame, self.view.scale, self.view.offset, &meshes, output.pixels_per_point, output.textures_delta);
                     match result {
                         Ok(value) => presented = value,
                         Err(error) => {
@@ -882,6 +1045,10 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                self.gui_input.events.push(egui::Event::ModifiersChanged(egui::Modifiers {
+                    ctrl: self.modifiers.control_key(), command: self.modifiers.control_key(),
+                    alt: self.modifiers.alt_key(), shift: self.modifiers.shift_key(), ..Default::default()
+                }));
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, .. }
@@ -1039,9 +1206,15 @@ impl ApplicationHandler for App {
                 .active_interval()
                 .map(|_| Instant::now() + Duration::from_millis(16));
         }
+        if self.gui_repaint.is_some_and(|at| now >= at) {
+            self.gui_repaint = None;
+            if let Some(renderer) = &self.renderer { renderer.window().request_redraw(); }
+        }
         let deadline = [
+            self.gui_repaint,
             self.timer,
             self.script.as_ref().map(|script| script.deadline),
+            self.ui_script.as_ref().map(|script| script.deadline),
             self.smoke.then_some(self.watchdog),
         ]
         .into_iter()

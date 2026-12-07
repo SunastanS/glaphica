@@ -32,6 +32,44 @@ uint srgb(float value) {
     return uint(encoded * 255.0 + 0.5);
 }
 
+layout(std430, binding=2) readonly buffer Meshes { uint d[]; };
+layout(std430, binding=3) readonly buffer Atlas { uint atlas[]; };
+vec2 pair(uint i) { return uintBitsToFloat(uvec2(d[i], d[i+1])); }
+float edge(vec2 a, vec2 b) { return a.x*b.y - a.y*b.x; }
+bool top_left(vec2 e) { return e.y < 0 || (e.y == 0 && e.x > 0); }
+vec4 atlas_at(ivec2 at) {
+    uvec2 size = p.flags.zw;
+    at = clamp(at, ivec2(0), ivec2(size)-1);
+    return unpackUnorm4x8(atlas[at.y * size.x + at.x]);
+}
+vec3 panel(uvec2 at, vec3 rgb) {
+    uint tile = at.y/32 * p.flags.y + at.x/32;
+    vec2 pt = vec2(at) + 0.5;
+    for (uint i = d[tile]; i < d[tile+1]; ++i) {
+        uint tri = d[i], clip = d[tri];
+        if (any(lessThan(pt,pair(clip))) || any(greaterThanEqual(pt,pair(clip+2)))) continue;
+        uint a=d[tri+1], b=d[tri+2], c=d[tri+3];
+        vec2 A=pair(a), B=pair(b), C=pair(c);
+        float area=edge(B-A,C-A);
+        if (area == 0) continue;
+        float dir=sign(area);
+        vec2 e0=(C-B)*dir, e1=(A-C)*dir, e2=(B-A)*dir;
+        vec3 w=vec3(edge(e0,pt-B),edge(e1,pt-C),edge(e2,pt-A));
+        if (any(lessThan(w,vec3(0))) || (w.x==0 && !top_left(e0)) ||
+            (w.y==0 && !top_left(e1)) || (w.z==0 && !top_left(e2))) continue;
+        w /= abs(area);
+        vec2 uv = w.x*pair(a+2)+w.y*pair(b+2)+w.z*pair(c+2);
+        vec2 texel = uv*vec2(p.flags.zw)-0.5;
+        ivec2 base = ivec2(floor(texel));
+        vec2 f=fract(texel);
+        vec4 tex=mix(mix(atlas_at(base),atlas_at(base+ivec2(1,0)),f.x),
+                     mix(atlas_at(base+ivec2(0,1)),atlas_at(base+1),f.x),f.y);
+        vec4 color=tex*(w.x*unpackUnorm4x8(d[a+4])+w.y*unpackUnorm4x8(d[b+4])+w.z*unpackUnorm4x8(d[c+4]));
+        rgb=color.rgb+(1-color.a)*rgb;
+    }
+    return rgb;
+}
+
 void main() {
     uvec2 at = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(at, p.sizes.zw))) return;
@@ -44,6 +82,7 @@ void main() {
         precise vec3 linear = color.rgb + (1.0 - color.a) * background;
         rgb = uvec3(srgb(linear.r), srgb(linear.g), srgb(linear.b));
     }
+    rgb = uvec3(clamp(panel(at, vec3(rgb)/255.0), 0.0, 1.0)*255.0+0.5);
     if (p.flags.x != 0) rgb = rgb.bgr;
     output_image.pixels[at.y * p.sizes.z + at.x] = rgb.r | (rgb.g << 8) | (rgb.b << 16) | (255u << 24);
 }

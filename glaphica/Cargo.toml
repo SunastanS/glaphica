@@ -13,3 +13,5 @@ glaphica-lua = { path = "../glaphica-lua" }
 winit = "=0.31.0-beta.4"
 serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
+mlua = { version = "0.11", features = ["lua54", "vendored"] }
+egui = { version = "0.38.0", features = ["bytemuck"] }

@@ -73,6 +73,49 @@ impl Drop for VulkanInstance {
     }
 }
 
+#[derive(Default)]
+struct Upload {
+    buffer: vk::Buffer,
+    memory: vk::DeviceMemory,
+    capacity: u64,
+}
+
+impl Upload {
+    unsafe fn destroy(&mut self, device: &ash::Device) {
+        unsafe {
+            device.destroy_buffer(self.buffer, None);
+            device.free_memory(self.memory, None);
+        }
+        *self = Self::default();
+    }
+
+    fn write(&mut self, vulkan: &VulkanInstance, bytes: &[u8]) -> Result<()> {
+        let size = bytes.len() as u64;
+        let device = &vulkan.shared.device;
+        unsafe {
+            if size > self.capacity {
+                self.destroy(device);
+                self.buffer = device.create_buffer(&vk::BufferCreateInfo::default()
+                    .size(size).usage(vk::BufferUsageFlags::STORAGE_BUFFER)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE), None)?;
+                let req = device.get_buffer_memory_requirements(self.buffer);
+                let props = vulkan.instance.get_physical_device_memory_properties(vulkan.shared.physical);
+                let flags = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+                let ty = (0..props.memory_type_count).find(|&i| req.memory_type_bits & (1<<i) != 0 &&
+                    props.memory_types[i as usize].property_flags.contains(flags)).ok_or("No host-visible panel memory")?;
+                self.memory = device.allocate_memory(&vk::MemoryAllocateInfo::default()
+                    .allocation_size(req.size).memory_type_index(ty), None)?;
+                device.bind_buffer_memory(self.buffer, self.memory, 0)?;
+                self.capacity = size;
+            }
+            let dst = device.map_memory(self.memory, 0, size, vk::MemoryMapFlags::empty())?;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast(), bytes.len());
+            device.unmap_memory(self.memory);
+        }
+        Ok(())
+    }
+}
+
 pub struct Renderer {
     vulkan: VulkanInstance,
     device: ash::Device,
@@ -99,6 +142,10 @@ pub struct Renderer {
     fence: vk::Fence,
     dirty: bool,
     bgra: bool,
+    mesh: Upload,
+    atlas: Upload,
+    font: egui::ColorImage,
+    atlas_dirty: bool,
 }
 
 impl Renderer {
@@ -158,6 +205,10 @@ impl Renderer {
             fence: vk::Fence::null(),
             dirty: true,
             bgra: false,
+            mesh: Upload::default(),
+            atlas: Upload::default(),
+            font: egui::ColorImage::filled([1,1], egui::Color32::WHITE),
+            atlas_dirty: true,
         };
         unsafe {
             renderer.command_pool = renderer.device.create_command_pool(
@@ -192,7 +243,18 @@ impl Renderer {
         self.window().request_redraw();
     }
 
-    pub fn draw(&mut self, image: &GpuImage, scale: f32, offset: [f32; 2]) -> Result<bool> {
+    pub fn draw(&mut self, image: &GpuImage, scale: f32, offset: [f32; 2], meshes: &[egui::ClippedPrimitive], scale_factor: f32, textures: egui::TexturesDelta) -> Result<bool> {
+        let (changed, free_font) = crate::overlay::update_atlas(&mut self.font, textures)?;
+        self.atlas_dirty |= changed;
+        let result = self.draw_frame(image, scale, offset, meshes, scale_factor);
+        if free_font {
+            self.font = egui::ColorImage::filled([1, 1], egui::Color32::WHITE);
+            self.atlas_dirty = true;
+        }
+        result
+    }
+
+    fn draw_frame(&mut self, image: &GpuImage, scale: f32, offset: [f32; 2], meshes: &[egui::ClippedPrimitive], scale_factor: f32) -> Result<bool> {
         let source = image.buffer();
         if !source.belongs_to(&self.vulkan.shared) {
             return Err("GPU presentation image belongs to another device".into());
@@ -205,6 +267,16 @@ impl Renderer {
             return Ok(false);
         }
         self.allocate_pixels()?;
+        let words = crate::overlay::tile_meshes(meshes, scale_factor, [self.extent.width, self.extent.height])?;
+        let bytes = unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len()*4) };
+        if bytes.len().max(self.font.as_raw().len()) > self.limits.max_storage_buffer_range as usize {
+            return Err("Panel exceeds GPU storage buffer limit".into());
+        }
+        self.mesh.write(&self.vulkan, bytes)?;
+        if self.atlas_dirty {
+            self.atlas.write(&self.vulkan, self.font.as_raw())?;
+            self.atlas_dirty = false;
+        }
         let buffers = [
             vk::DescriptorBufferInfo::default()
                 .buffer(source.buffer)
@@ -212,6 +284,8 @@ impl Renderer {
             vk::DescriptorBufferInfo::default()
                 .buffer(self.upload_buffer)
                 .range(u64::from(self.extent.width) * u64::from(self.extent.height) * 4),
+            vk::DescriptorBufferInfo::default().buffer(self.mesh.buffer).range(bytes.len() as u64),
+            vk::DescriptorBufferInfo::default().buffer(self.atlas.buffer).range(self.font.as_raw().len() as u64),
         ];
         let writes: Vec<_> = buffers
             .iter()
@@ -235,9 +309,9 @@ impl Renderer {
             offset[1].to_bits(),
             0,
             u32::from(self.bgra),
-            0,
-            0,
-            0,
+            self.extent.width.div_ceil(32),
+            self.font.width() as u32,
+            self.font.height() as u32,
         ];
         // Evaluation and presentation share one queue; the frame fence retains the source.
         self.source = Some(source.clone());
@@ -564,7 +638,7 @@ impl Renderer {
 
     fn create_pipeline(&mut self) -> Result<()> {
         unsafe {
-            let bindings: Vec<_> = (0..2)
+            let bindings: Vec<_> = (0..4)
                 .map(|binding| {
                     vk::DescriptorSetLayoutBinding::default()
                         .binding(binding)
@@ -579,7 +653,7 @@ impl Renderer {
             )?;
             let sizes = [vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::STORAGE_BUFFER)
-                .descriptor_count(2)];
+                .descriptor_count(4)];
             self.descriptor_pool = self.device.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default()
                     .max_sets(1)
@@ -654,6 +728,8 @@ impl Drop for Renderer {
         unsafe {
             let _ = self.device.device_wait_idle();
             self.destroy_swapchain();
+            self.mesh.destroy(&self.device);
+            self.atlas.destroy(&self.device);
             self.device.destroy_fence(self.fence, None);
             self.device.destroy_semaphore(self.acquired, None);
             self.device.destroy_command_pool(self.command_pool, None);

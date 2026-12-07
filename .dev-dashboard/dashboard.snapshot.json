@@ -5,7 +5,7 @@
     "name": "Glaphica · 开发仪表盘",
     "goal": "面向懂一些脚本语言的画师：以 Lua 插件提供高自由度的绘画体验，保持极简内核。",
     "mode": "live",
-    "updated_at": "2026-11-15T18:01:09+08:00",
+    "updated_at": "2026-12-07T20:24:09+08:00",
     "freshness_hours": 72,
     "source_ref": "9031f30 + workspace entry + winit 0.31 beta / Lua pressure and speed"
   },
@@ -22,14 +22,12 @@
     ]
   },
   "focus": {
-    "summary": "按用户修正由 Glaphica 独占配置；会话级文件锁与 read/write 显式资源同步已实现，Lua 继续热加载。",
+    "summary": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。",
     "item_ids": [
-      "author-workflow",
-      "project-roundtrip",
       "lua-tools-ui"
     ],
-    "next_action": "review 显式读写和会话所有权；运行中的资源目录 GUI 后续设计。",
-    "observed_at": "2026-11-15T18:01:09+08:00"
+    "next_action": "在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
+    "observed_at": "2026-12-07T20:24:09+08:00"
   },
   "streams": [
     {
@@ -482,8 +480,8 @@
           "weight": 1,
           "status": "doing",
           "owner": "Codex",
-          "next_action": "资源 GUI 暂缓，继续按用户指定组件推进。",
-          "note": "doc/stroke target/tool 与 GUI_SELECT 保留；doc 可只显示图像。新增 read/write 通过 Unix socket 操作已有编辑器。create/delete 目录命令暂要求关闭编辑器，资源 GUI 后续设计。",
+          "next_action": "在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
+          "note": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -1406,6 +1404,51 @@
         "project-roundtrip",
         "lua-tools-ui",
         "stroke-history"
+      ]
+    },
+    {
+      "id": "change-egui-direction-2026-12-07",
+      "at": "2026-12-07T19:54:04+08:00",
+      "kind": "progress",
+      "summary": "用户指定 egui 与 Lua instance mode。已记录设计方向，具体绑定与脚本边界待定。",
+      "item_ids": [
+        "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-ui-primitives-2026-12-07",
+      "at": "2026-12-07T20:00:34+08:00",
+      "kind": "progress",
+      "summary": "用户明确 Lua/Rust UI 分工和扁平无闭包的绑定原则。只读数据接口处于设计讨论阶段。",
+      "item_ids": [
+        "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-ui-visible-rows-2026-12-07",
+      "at": "2026-12-07T20:02:23+08:00",
+      "kind": "progress",
+      "summary": "用户确定大列表在 Rust 过滤、Lua 仅读取可见行；特殊派生缓存用单调版本整体重建。已记录设计，尚未接入 GUI。",
+      "item_ids": [
+        "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-ui-core-boundary-2026-12-07",
+      "at": "2026-12-07T20:04:35+08:00",
+      "kind": "progress",
+      "summary": "用户明确 Interface 与 Core 解耦，现有接口按需补充；以资源列表高亮与文档编辑目标区分两层状态。",
+      "item_ids": [
+        "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-egui-panel-2026-12-07",
+      "at": "2026-12-07T20:24:09+08:00",
+      "kind": "progress",
+      "summary": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。 在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
+      "item_ids": [
+        "lua-tools-ui"
       ]
     }
   ],

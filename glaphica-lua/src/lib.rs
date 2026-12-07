@@ -273,12 +273,7 @@ fn target_maps(
     Ok(None)
 }
 
-impl Document {
-    pub fn load(source: &str, name: &str, resources: &ResourceStore) -> Result<Self, String> {
-        Self::load_lua(source, name, resources).map_err(|e| e.to_string())
-    }
-
-    fn load_lua(source: &str, name: &str, resources: &ResourceStore) -> mlua::Result<Self> {
+pub fn script_vm() -> mlua::Result<(Lua, Rc<Cell<u32>>)> {
         let lua = Lua::new_with(
             StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
             LuaOptions::default(),
@@ -296,6 +291,16 @@ impl Document {
                 Ok(VmState::Continue)
             },
         )?;
+    Ok((lua, budget))
+}
+
+impl Document {
+    pub fn load(source: &str, name: &str, resources: &ResourceStore) -> Result<Self, String> {
+        Self::load_lua(source, name, resources).map_err(|e| e.to_string())
+    }
+
+    fn load_lua(source: &str, name: &str, resources: &ResourceStore) -> mlua::Result<Self> {
+        let (lua, budget) = script_vm()?;
         let globals = lua.globals();
         let versions = Rc::new(RefCell::new(resource_sizes(resources)));
         globals.set("GUI_SELECT", GuiSelect)?;
@@ -656,6 +661,10 @@ impl Document {
         self.maps = maps;
         self.target = Some(target);
         Ok(())
+    }
+
+    pub fn allows_target_selection(&self) -> bool {
+        self.gui_target
     }
 
     pub fn tool_names(&self) -> impl Iterator<Item = &str> {

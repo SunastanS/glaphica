@@ -34,6 +34,8 @@ struct Config {
 #[serde(deny_unknown_fields)]
 struct Script {
     main: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ui: Option<PathBuf>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -143,6 +145,9 @@ impl Workspace {
     fn parse(&self, text: &str) -> Result<Config, String> {
         let config: Config = serde_yaml_ng::from_str(text).map_err(|e| format!("{CONFIG}: {e}"))?;
         self.path(&config.script.main)?;
+        if let Some(ui) = &config.script.ui {
+            self.path(ui)?;
+        }
         let mut files = HashSet::new();
         for (name, resource) in &config.resources {
             if name.trim().is_empty() {
@@ -190,6 +195,25 @@ impl Workspace {
         };
         let path = self.path(&config.script.main)?;
         fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn has_ui_script(&self) -> bool {
+        self.config.as_ref().is_some_and(|c| c.script.ui.is_some())
+    }
+
+    pub fn ui_source(&self) -> Result<String, String> {
+        let config = self.config.as_ref().ok_or("workspace has not been loaded")?;
+        match &config.script.ui {
+            Some(relative) => {
+                let path = self.path(relative)?;
+                fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+            }
+            None => Ok(include_str!("panels.lua").into()),
+        }
+    }
+
+    pub fn resource_names(&self) -> impl Iterator<Item = (&str, ResourceId)> {
+        self.bindings.iter().map(|(name, binding)| (name.as_str(), binding.id))
     }
 
     pub fn load(
