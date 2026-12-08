@@ -5,9 +5,9 @@
     "name": "Glaphica · 开发仪表盘",
     "goal": "面向懂一些脚本语言的画师：以 Lua 插件提供高自由度的绘画体验，保持极简内核。",
     "mode": "live",
-    "updated_at": "2026-12-07T20:24:09+08:00",
+    "updated_at": "2026-12-08T13:40:44+08:00",
     "freshness_hours": 72,
-    "source_ref": "9031f30 + workspace entry + winit 0.31 beta / Lua pressure and speed"
+    "source_ref": "17c36a8 + native puppet studio / Lumen / scoped Lua tools"
   },
   "baseline": {
     "version": 1,
@@ -22,12 +22,15 @@
     ]
   },
   "focus": {
-    "summary": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。",
+    "summary": "原生角色工程完成材质绘画、睁闭关键形和带深度的双轴转头。Lumen 的 11 层原画通过 Vulkan 工作流呈现，另加第 12 层后在真实窗口编辑、保存、重开。",
     "item_ids": [
-      "lua-tools-ui"
+      "image-edit-workflow",
+      "lua-tools-ui",
+      "plugin-lifecycle",
+      "project-roundtrip"
     ],
-    "next_action": "在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
-    "observed_at": "2026-12-07T20:24:09+08:00"
+    "next_action": "在画师自有部件与真实数位笔上试用，记录大图层/网格的交互开销；本次没有采集性能基准。",
+    "observed_at": "2026-12-08T13:40:44+08:00"
   },
   "streams": [
     {
@@ -72,10 +75,10 @@
           "title": "Lua 插件加载与组合",
           "acceptance": "笔刷、图像图、交互工具和界面可由可复用 Lua 插件提供；插件生命周期与组合规则明确。",
           "weight": 1,
-          "status": "todo",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "后置：先检验代表性笔刷；需要改善脚本组织与加载体验时再考虑插件包装。",
-          "note": "用户明确现在不做注册、加载与释放契约。状态保留未开始，不算阻塞，也不视为新增绘画能力。",
+          "next_action": "让第三方作者按插件指南独立制作工具，验证接口是否覆盖其工作方式。",
+          "note": "工作区声明模块别名；文档、面板 VM 分别惰性加载与缓存，热重载有已接受版本。笔刷、构图、参数/端点命令和非笔刷指针手势均可由模块提供。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -83,6 +86,13 @@
               "kind": "artifact",
               "result": "observed",
               "observed_at": "2026-11-06T15:27:10+00:00"
+            },
+            {
+              "label": "原生角色作品、真实窗口操作与项目往返",
+              "ref": "evidence/puppet-studio-2026-12-08.md",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-12-08T13:40:44+08:00"
             }
           ]
         },
@@ -364,10 +374,10 @@
           "title": "图像组织与编辑能力",
           "acceptance": "脚本可组合画师所需的图像处理与资源编辑流程；首批算子、蒙版和组织方式待定义。",
           "weight": 1,
-          "status": "unknown",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "试用 Lua 资源目录组织图像与重用已有 EXR；绘画目标仍明确指定 edit.path。",
-          "note": "局部 mask、mix、normalize 与资源复用已有实现；现在可枚举资源并通过路径或 entry.image 构图，未加载文件按需读取。更完整的算子集合与画师组织流程仍待定义。",
+          "next_action": "在画师自有部件与真实数位笔上试用，记录大图层/网格的交互开销；本次没有采集性能基准。",
+          "note": "分层材质可在变形后逆映射绘画；原生模型保存两个 XYZ 关键形、互用材质的网格、旋转中心和姿态，支持叠序、可见性、细分及图层固定。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -396,6 +406,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:51:03+08:00"
+            },
+            {
+              "label": "原生角色作品、真实窗口操作与项目往返",
+              "ref": "evidence/puppet-studio-2026-12-08.md",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-12-08T13:40:44+08:00"
             }
           ]
         }
@@ -478,10 +495,10 @@
           "title": "Lua 工具与界面扩展",
           "acceptance": "工具状态、输入处理和界面组成可由 Lua 插件扩展，Rust 提供必要宿主原语。",
           "weight": 1,
-          "status": "doing",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
-          "note": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。",
+          "next_action": "补真实数位笔与不同 DPI 的试用反馈。",
+          "note": "提供热加载 Lua 创作面板、可选指针回调、参数和网格操作。完整手势可取消/撤销；Wayland 窗口使用真实虚拟输入设备试画。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -524,6 +541,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-15T18:01:09+08:00"
+            },
+            {
+              "label": "原生角色作品、真实窗口操作与项目往返",
+              "ref": "evidence/puppet-studio-2026-12-08.md",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-12-08T13:40:44+08:00"
             }
           ]
         },
@@ -627,8 +651,8 @@
           "weight": 1,
           "status": "done",
           "owner": "Codex",
-          "next_action": "用真实作品试用保存和重开；关闭前按 Ctrl+S，后续依据使用反馈扩展。",
-          "note": "配置 solid 可编辑，write 或脏保存生成 EXR；read 显式采用磁盘内容并可撤销，尺寸不匹配/损坏保留当前内容。内存领先磁盘是正常状态，每笔不落盘。会话锁阻止另一编辑器写入，崩溃后自动释放；多文件没有整体回滚。",
+          "next_action": "在更大实际项目上试用；单文件原子替换，尚无跨文件事务。",
+          "note": "保存 EXR + Lua 模块引用 + 原生模型；实际关闭、重开所得的带笔迹/转头姿态 PNG 与保存前逐字节相同。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -671,6 +695,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-15T18:01:09+08:00"
+            },
+            {
+              "label": "原生角色作品、真实窗口操作与项目往返",
+              "ref": "evidence/puppet-studio-2026-12-08.md",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-12-08T13:40:44+08:00"
             }
           ]
         },
@@ -679,10 +710,10 @@
           "title": "图像导入与导出",
           "acceptance": "支持已确认格式和色彩语义的导入导出；格式清单待定义。",
           "weight": 1,
-          "status": "doing",
+          "status": "verify",
           "owner": "Codex",
-          "next_action": "设计并实现 PNG 交换的颜色与 Alpha 转换；沿用现有显式文件 I/O 边界。",
-          "note": "EXR 原始资源编解码和工作区往返已实现并验证。显示图当前仍导出 PPM；PNG 导入导出尚未实现，外部任意 EXR 格式也不属于当前原资源契约。",
+          "next_action": "请画师检查与外部软件的常用色彩流程；不宣称 ICC 色彩管理或 HDR PNG 往返。",
+          "note": "原生工作室支持静态 PNG 导入与透明材质/姿态 PNG 导出，EXR 仍是编辑资源；独立核对半透明像素和重开导出。",
           "evidence": [
             {
               "label": "当前实现检查",
@@ -697,6 +728,13 @@
               "kind": "test",
               "result": "passed",
               "observed_at": "2026-11-07T02:27:13+08:00"
+            },
+            {
+              "label": "原生角色作品、真实窗口操作与项目往返",
+              "ref": "evidence/puppet-studio-2026-12-08.md",
+              "kind": "test",
+              "result": "passed",
+              "observed_at": "2026-12-08T13:40:44+08:00"
             }
           ]
         }
@@ -922,7 +960,7 @@
     {
       "id": "first-workflow",
       "title": "第一个完整创作流程包含哪些能力？",
-      "status": "open",
+      "status": "decided",
       "blocking": false,
       "affected_ids": [
         "author-workflow",
@@ -943,9 +981,9 @@
         }
       ],
       "recommendation": "先试用现有编辑、绘画和保存恢复流程，再按真实创作需要确定 PNG 交换与其他工具优先级。",
-      "impact": "用户已推进代表性笔刷、脚本热重载与工作区保存恢复；完整创作流程的其他能力与实际验收任务仍待收敛。",
-      "resolution": null,
-      "decided_at": null
+      "impact": "明确一项端到端代表任务；不代替完整产品或首发设备验收。",
+      "resolution": "用户确认本轮验收：同一软件分层绘制 live2D 材质，建模眨眼和三维转头；无需 Cubism 兼容。认可工作区 Lua 插件组合笔刷、图像图、建模工具及面板，支持热重载、不开放系统命令。",
+      "decided_at": "2026-12-08T13:40:44+08:00"
     },
     {
       "id": "target-platform",
@@ -1449,6 +1487,19 @@
       "summary": "Lua 资源面板接入 egui 与 Vulkan 窗口路径。复现并修复首帧 TexturesDelta 析构 panic；离屏交互验证搜索、滚动、高亮和显式目标绑定，llvmpipe 合成输出可读文字。 在 RTX 3090 / Wayland 复测修复后的首帧、输入及窗口缩放；沙箱无法绑定编辑器命令套接字。",
       "item_ids": [
         "lua-tools-ui"
+      ]
+    },
+    {
+      "id": "change-native-puppet-studio-2026-12-08",
+      "at": "2026-12-08T13:40:44+08:00",
+      "kind": "progress",
+      "summary": "原生角色工程完成材质绘画、睁闭关键形和带深度的双轴转头。Lumen 的 11 层原画通过 Vulkan 工作流呈现，另加第 12 层后在真实窗口编辑、保存、重开。",
+      "item_ids": [
+        "plugin-lifecycle",
+        "lua-tools-ui",
+        "image-edit-workflow",
+        "image-exchange",
+        "project-roundtrip"
       ]
     }
   ],

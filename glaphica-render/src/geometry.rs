@@ -236,6 +236,27 @@ impl MeshMap {
         [0, 1].map(|axis| (0..3).map(|i| weights[i] * source[i][axis]).sum())
     }
 
+    pub(crate) fn output_bounds(&self, width: u32, height: u32) -> Rect {
+        let mut lo = [f32::INFINITY; 2];
+        let mut hi = [f32::NEG_INFINITY; 2];
+        for p in &self.positions {
+            for axis in 0..2 {
+                if p[axis].abs() > 1_048_576.0 {
+                    return Rect::full(width, height);
+                }
+                lo[axis] = lo[axis].min(p[axis]);
+                hi[axis] = hi[axis].max(p[axis]);
+            }
+        }
+        Rect {
+            x0: (lo[0] - 1.0).floor() as u32,
+            y0: (lo[1] - 1.0).floor() as u32,
+            x1: (hi[0] + 1.0).ceil() as u32,
+            y1: (hi[1] + 1.0).ceil() as u32,
+        }
+        .clip(width, height)
+    }
+
     pub(crate) fn project_region(&self, dirty: Rect, width: u32, height: u32) -> Rect {
         if dirty.is_empty() {
             return Rect::default();

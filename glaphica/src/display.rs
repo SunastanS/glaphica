@@ -49,6 +49,12 @@ fn srgb(value: f32) -> u8 {
 }
 
 pub fn export(image: &Raster, path: &Path) -> std::io::Result<()> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        return glaphica::write_png(path, image).map_err(std::io::Error::other);
+    }
     let mut output = std::io::BufWriter::new(std::fs::File::create(path)?);
     write!(output, "P6\n{} {}\n255\n", image.width, image.height)?;
     for pixel in &image.pixels {

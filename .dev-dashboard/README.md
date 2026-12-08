@@ -18,7 +18,7 @@ sha256sum .dev-dashboard/dashboard.snapshot.json
 python3 .dev-dashboard/build.py --expected-snapshot <读取时的SHA256>
 ```
 
-构建调用 `~/.codex/skills/developer-dashboard/scripts/dashboard.py` 的校验与发布 API，使用项目自己的模板。若配置了 `CODEX_HOME`，从该目录查找已安装 skill。
+构建调用 `~/.codex/skills/developer-dashboard/scripts/dashboard.py` 的校验与发布 API，使用项目自己的模板。若配置了 `CODEX_HOME`，从该目录查找已安装 skill。没有该工具时，构建脚本仅支持 SHA 与验收身份均未变化的普通进展发布；范围迁移仍须使用完整发布器。
 
 改变模块、条目标题、验收标准或权重时，按用户确定的范围显式迁移：递增 `baseline.version`，使用 `--rebaseline --reason "变更原因" --authorization "用户授权依据"`，保留历史。不要在冲突后只刷新 SHA 再覆盖。
 

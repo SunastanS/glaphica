@@ -1,2 +1,4 @@
 target/
-Cargo.lock
+glaphica.yaml.lock
+.glaphica.sock
+glaphica-export.ppm

@@ -17,6 +17,9 @@ pub(crate) fn read_exr(
     path: &Path,
     expected_size: Option<(u32, u32)>,
 ) -> Result<Option<Raster>, String> {
+    if path.metadata().is_ok_and(|m| !m.is_file()) {
+        return Err(format!("{} is not a regular EXR file", path.display()));
+    }
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -88,13 +91,17 @@ pub(crate) fn read_exr(
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
-pub(crate) fn write_exr(path: &Path, raster: &Raster) -> Result<(), String> {
+pub(crate) fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> Result<(), String>,
+) -> Result<(), String> {
     static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+    let filename = path.file_name().ok_or("expected an output filename")?;
     let parent = path.parent().unwrap();
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", path.display()))?;
     let (temp_path, mut file) = loop {
         let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
-        let mut name = path.file_name().unwrap().to_os_string();
+        let mut name = filename.to_os_string();
         name.push(format!(".{}.{}.tmp", std::process::id(), id));
         let temp_path = parent.join(name);
         match OpenOptions::new()
@@ -107,7 +114,19 @@ pub(crate) fn write_exr(path: &Path, raster: &Raster) -> Result<(), String> {
             Err(error) => return Err(format!("{}: {error}", path.display())),
         }
     };
-    let mut write = || -> Result<(), String> {
+    let result = (|| {
+        write(&mut file)?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&temp_path, path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result.map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn write_exr(path: &Path, raster: &Raster) -> Result<(), String> {
+    write_atomic(path, |file| {
         let channels = SpecificChannels::rgba(|Vec2(x, y): Vec2<usize>| {
             let [r, g, b, a] = raster.pixels[y * raster.width as usize + x].map(f16::from_f32);
             (r, g, b, a)
@@ -118,19 +137,99 @@ pub(crate) fn write_exr(path: &Path, raster: &Raster) -> Result<(), String> {
             Encoding::SMALL_LOSSLESS,
             channels,
         ));
-        let mut writer = BufWriter::new(&mut file);
+        let mut writer = BufWriter::new(file);
         image
             .write()
             .to_buffered(&mut writer)
             .map_err(|e| e.to_string())?;
-        writer.flush().map_err(|e| e.to_string())?;
-        drop(writer);
-        file.sync_all().map_err(|e| e.to_string())?;
-        fs::rename(&temp_path, path).map_err(|e| e.to_string())
+        writer.flush().map_err(|e| e.to_string())
+    })
+}
+
+pub(crate) fn read_png(path: &Path) -> Result<Raster, String> {
+    let decode = || -> Result<Raster, String> {
+        if !path.is_file() {
+            return Err("expected a regular PNG file".into());
+        }
+        let file = File::open(path).map_err(|e| e.to_string())?;
+        let mut decoder = png::Decoder::new(BufReader::new(file));
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let header = decoder.read_header_info().map_err(|e| e.to_string())?;
+        validate_dimensions(header.width, header.height)?;
+        let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+        if reader.info().animation_control.is_some() {
+            return Err("material must be a still PNG, not an animation".into());
+        }
+        let mut bytes = vec![0; reader.output_buffer_size().ok_or("PNG is too large")?];
+        let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
+        reader.finish().map_err(|e| e.to_string())?;
+        let step = if info.bit_depth == png::BitDepth::Sixteen {
+            2
+        } else {
+            1
+        };
+        let mut raster = Raster::new(info.width, info.height)?;
+        for (dest, pixel) in raster
+            .pixels
+            .iter_mut()
+            .zip(bytes.chunks_exact(info.color_type.samples() * step))
+        {
+            let sample = |i: usize| -> f32 {
+                if step == 1 {
+                    f32::from(pixel[i]) / 255.0
+                } else {
+                    f32::from(u16::from_be_bytes([pixel[2 * i], pixel[2 * i + 1]])) / 65535.0
+                }
+            };
+            use png::ColorType::*;
+            let (rgb, alpha) = match info.color_type {
+                Grayscale => ([sample(0); 3], 1.0),
+                GrayscaleAlpha => ([sample(0); 3], sample(1)),
+                Rgb => ([sample(0), sample(1), sample(2)], 1.0),
+                Rgba => ([sample(0), sample(1), sample(2)], sample(3)),
+                Indexed => unreachable!("EXPAND resolves palette indices"),
+            };
+            let [r, g, b] = rgb.map(|v| {
+                let linear = if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                };
+                linear * alpha
+            });
+            // Match the stored EXR exactly, including before the first reopen.
+            *dest = [r, g, b, alpha].map(|v| f16::from_f32(v).to_f32());
+        }
+        Ok(raster)
     };
-    let result = write();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp_path);
-    }
-    result.map_err(|error| format!("{}: {error}", path.display()))
+    decode().map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn write_png(path: &Path, raster: &Raster) -> Result<(), String> {
+    write_atomic(path, |file| {
+        let mut encoder = png::Encoder::new(file, raster.width, raster.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        let mut bytes = Vec::with_capacity(raster.pixels.len() * 4);
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        for &[r, g, b, alpha] in &raster.pixels {
+            bytes.extend([r, g, b].map(|channel| {
+                let v = if alpha > 0.0 {
+                    (channel / alpha).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                byte(if v <= 0.0031308 {
+                    12.92 * v
+                } else {
+                    1.055 * v.powf(1.0 / 2.4) - 0.055
+                })
+            }));
+            bytes.push(byte(alpha));
+        }
+        writer.write_image_data(&bytes).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())
+    })
 }

@@ -153,7 +153,10 @@ fn validate_node(
             width,
             height,
         } => {
-            let probes = (u64::from(*width) * u64::from(*height))
+            let bounds = mapping.output_bounds(*width, *height);
+            let covered = u64::from(bounds.x1.saturating_sub(bounds.x0))
+                * u64::from(bounds.y1.saturating_sub(bounds.y0));
+            let probes = covered
                 .checked_mul(mapping.source.triangles.len().saturating_sub(1) as u64)
                 .ok_or("mesh exceeds the evaluation work budget")?;
             *pixels_left = pixels_left

@@ -6,7 +6,8 @@ use std::{
 };
 
 use mlua::{
-    AnyUserData, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, UserData, Value, VmState,
+    AnyUserData, ChunkMode, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, UserData,
+    Value, VmState,
 };
 
 use glaphica_render::{
@@ -274,32 +275,91 @@ fn target_maps(
 }
 
 pub fn script_vm() -> mlua::Result<(Lua, Rc<Cell<u32>>)> {
-        let lua = Lua::new_with(
-            StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
-            LuaOptions::default(),
-        )?;
-        lua.set_memory_limit(32 * 1024 * 1024)?;
-        let budget = Rc::new(Cell::new(0));
-        let counter = budget.clone();
-        lua.set_hook(
-            HookTriggers::new().every_nth_instruction(10_000),
-            move |_, _| {
-                counter.set(counter.get() + 1);
-                if counter.get() > 100 {
-                    return Err(error("Lua instruction budget exceeded"));
-                }
-                Ok(VmState::Continue)
-            },
-        )?;
+    let lua = Lua::new_with(
+        StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
+        LuaOptions::default(),
+    )?;
+    lua.set_memory_limit(32 * 1024 * 1024)?;
+    let budget = Rc::new(Cell::new(0));
+    let check = |ticks| {
+        if ticks > 100 {
+            Err(error("Lua instruction budget exceeded"))
+        } else {
+            Ok(())
+        }
+    };
+    let counter = budget.clone();
+    lua.set_hook(
+        HookTriggers::new().every_nth_instruction(10_000),
+        move |_, _| {
+            counter.set(counter.get() + 1);
+            check(counter.get())?;
+            Ok(VmState::Continue)
+        },
+    )?;
+    // The base library itself includes file loaders. Also prevent protected calls
+    // from swallowing the instruction limit, and finalizers (which skip Lua hooks).
+    let counter = budget.clone();
+    lua.load(r#"
+        dofile, loadfile, warn = nil, nil, nil
+        local log, show, nth, min, sub, clean, join = print, tostring, select, math.min, string.sub, string.gsub, table.concat
+        local lines = 0
+        function print(...)
+            if lines >= 32 then return end
+            lines = lines + 1
+            local fields = {}
+            for i = 1, min(nth('#', ...), 8) do
+                fields[i] = clean(sub(show((nth(i, ...))), 1, 64), '%c', '?')
+            end
+            log(join(fields, '\t'))
+        end
+        local check = ...
+        local function checked(...) check(); return ... end
+        local function guarded(call) return function(...) return checked(call(...)) end end
+        pcall, xpcall = guarded(pcall), guarded(xpcall)
+        local compile, kind, fail, setmt, get = load, type, error, setmetatable, rawget
+        function load(text, name, mode, ...)
+            if kind(text) ~= 'string' or (mode ~= nil and mode ~= 't') then
+                return nil, 'load accepts source text only'
+            end
+            return compile(text, name, 't', ...)
+        end
+        function setmetatable(t, mt)
+            if kind(mt) == 'table' and get(mt, '__gc') ~= nil then
+                fail('Lua table finalizers are disabled', 2)
+            end
+            return setmt(t, mt)
+        end
+        function require(name)
+            if kind(name) ~= 'string' then fail('require expects a module name', 2) end
+            fail("unknown workspace module '" .. name .. "'", 2)
+        end
+    "#).set_name("workspace sandbox").call::<()>(
+        lua.create_function(move |_, ()| check(counter.get()))?
+    )?;
     Ok((lua, budget))
 }
 
 impl Document {
     pub fn load(source: &str, name: &str, resources: &ResourceStore) -> Result<Self, String> {
-        Self::load_lua(source, name, resources).map_err(|e| e.to_string())
+        Self::load_with_model(source, name, resources, None)
     }
 
-    fn load_lua(source: &str, name: &str, resources: &ResourceStore) -> mlua::Result<Self> {
+    pub fn load_with_model(
+        source: &str,
+        name: &str,
+        resources: &ResourceStore,
+        model: Option<Image>,
+    ) -> Result<Self, String> {
+        Self::load_lua(source, name, resources, model).map_err(|e| e.to_string())
+    }
+
+    fn load_lua(
+        source: &str,
+        name: &str,
+        resources: &ResourceStore,
+        model: Option<Image>,
+    ) -> mlua::Result<Self> {
         let (lua, budget) = script_vm()?;
         let globals = lua.globals();
         let versions = Rc::new(RefCell::new(resource_sizes(resources)));
@@ -580,7 +640,20 @@ impl Document {
                     Ok(entries)
                 })?,
             )?;
-            let render: Function = lua.load(source).set_name(name).eval()?;
+            globals.set(
+                "model_image",
+                scope.create_function(|_, ()| {
+                    model
+                        .clone()
+                        .map(LuaImage)
+                        .ok_or_else(|| error("model_image() requires a native model"))
+                })?,
+            )?;
+            let render: Function = lua
+                .load(source)
+                .set_name(name)
+                .set_mode(ChunkMode::Text)
+                .eval()?;
             let result = render.call::<AnyUserData>(context.clone());
             image(result?)
         })?;
@@ -663,8 +736,16 @@ impl Document {
         Ok(())
     }
 
+    pub fn resource_size(&self, id: ResourceId) -> Option<(u32, u32)> {
+        self.versions.borrow().get(&id).copied()
+    }
+
     pub fn allows_target_selection(&self) -> bool {
         self.gui_target
+    }
+
+    pub fn allows_tool_selection(&self) -> bool {
+        self.gui_tool
     }
 
     pub fn tool_names(&self) -> impl Iterator<Item = &str> {

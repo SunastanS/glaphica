@@ -1,4 +1,26 @@
-# Glaphica 初版
+# Glaphica · Puppet Studio
+
+一个窗口内画分层材质、编辑眨眼关键形、用带深度的网格制作三维转头。项目使用 Glaphica 原生格式，不需要 Live2D Cubism，也不生成 `.moc3`。
+
+![在 Glaphica 实际窗口中绘制 Lumen 的分层眼睛材质](docs/verification/atelier/lumen-studio.png)
+
+```sh
+# 在仓库根目录运行（默认打开 Lumen）；要保留原作，请在副本上编辑
+cp -r glaphica/examples/lumen /tmp/lumen-study
+cargo run --release -p glaphica -- /tmp/lumen-study
+
+# 从空白工程开始；目录必须为空或尚不存在
+cargo run --release -p glaphica -- --new-puppet /tmp/my-puppet --size 384x384
+```
+
+- **Paint**：选材质图层，可直接画在变形后的角色上。内置 Ink、Soft、Eraser；Lumen 还带有独立的 `Moth dust` 插件笔刷。New 创建透明层，Import / Export 交换带 Alpha 的 PNG。
+- **Mesh**：选 `Eye.L`，在 Open / Closed 两个关键形之间切换，拖动网点；选中网点可改 Z 深度。转头使用同一旋转中心，身体或背景可设为 Fixed layer。
+- **Preview**：Blink 连续插值；Yaw / Pitch 或在画布上拖动会让头绕两个轴旋转。按空格演示或暂停。返回 Paint 修改眼线，已有模型无需重绑。
+- **保存**：Ctrl+S 保存模型和有修改的原始材质，重开仍可编辑。S 导出当前姿态到工作区 `exports/pose.png`，不会把网线或界面写进图片。
+
+[操作指南](docs/puppet-studio.md) · [程序导出的姿态对比](docs/verification/lumen-poses.png) · [工作区插件开发](docs/studio-plugins.md) · [Lumen 示例工程](glaphica/examples/lumen/README.md) · [实际窗口验收](docs/verification/atelier/README.md)
+
+## 基础引擎与脚本绘画工作区
 
 [开发仪表盘](.dev-dashboard/index.html)：固定能力模块、验收证据、缺口与下一步；可直接离线打开。
 
@@ -14,7 +36,7 @@
 cargo run --release -p glaphica -- glaphica/examples
 ```
 
-默认打开当前目录，也可以直接传入工作区目录：
+默认打开当前目录中的项目；在源码仓库根目录没有当前项目时自动打开 Lumen。也可以直接传入工作区目录：
 
 ```sh
 cargo run --release -p glaphica -- ../glaphica_test
@@ -90,11 +112,11 @@ glaphica /path/to/workspace create-resource paper --width 640 --height 400 --col
 glaphica /path/to/workspace delete-resource ink
 ```
 
-`create-resource` 创建独立 EXR 并登记配置；默认透明，已有名称报错。`delete-resource` 解除登记并保留原图文件。这两个修改目录的命令暂要求关闭编辑器，运行中的资源目录管理留待 GUI。`list-resources` 查询磁盘资源表；窗口 L 键查询当前会话状态。
+`create-resource` 创建独立 EXR 并登记配置；默认透明，已有名称报错。`delete-resource` 解除登记并保留原图文件。这两个修改目录的 CLI 命令要求关闭编辑器。原生工作室可在运行中用 New/Import 增加材质或重新绑定已有材质，Remove 解除模型绑定；CLI 不允许删除仍被模型引用的材质。`list-resources` 查询磁盘资源表；窗口 L 键查询当前会话状态。
 
 编辑器通过 **`glaphica.yaml.lock` 的操作系统文件锁**独占工作区，整个会话保持锁；第二个编辑器立即报错。退出或崩溃由系统释放锁，锁文件保留，不应手动删除正在使用的锁文件。普通文本编辑器不参与该锁协议；运行期间配置以会话内版本为准，保存会写回它，不合并外部 YAML 修改。
 
-窗口只热加载当前 Lua 入口，每 250 ms 读取，两次一致后应用，笔触期间延后。改 Lua 常量、`solid()` 尺寸和图结构会重新构图，已有资源内容和历史保留；失败继续使用旧图。配置资源表与 `script.main` 在启动时读取，运行中不因文件系统变化更新。
+窗口热加载文档入口、配置的面板入口及登记模块的源码；每 250 ms 读取，两次一致后应用，活动手势期间延后。改 Lua 常量、`solid()` 尺寸和图结构会重新构图，已有资源内容和历史保留；失败继续使用旧图。配置资源表与 `script.main` 在启动时读取，运行中不因文件系统变化更新。
 
 打开窗口后，在另一个终端显式同步单个资源：
 
@@ -110,7 +132,7 @@ glaphica /path/to/workspace read ink
 
 Ctrl+S 只下载并保存已修改的提交版本，绘画中请求会等待笔触结束。每笔提交仅更新内存/显存，不触发图像落盘。Lua 移除引用不会删除资源。EXR 使用原始预乘 **RGBA HALF + ZIP**，不烘焙背景或显示变形。单文件原子替换；多文件保存没有整体回滚。配置保存会重新序列化，YAML 注释不保留。
 
-绘画和预览无 GPU 读回；显式 write 或保存改变的资源才下载像素，当前传输每像素 16 字节，EXR HALF 数据每像素 8 字节。I/O 同步执行，大图可能短暂阻塞交互。重新打开恢复配置、脚本和资源，不恢复历史。外部图像修改通过 read 显式采用；PNG 导入导出尚未实现。
+绘画和预览无 GPU 读回；显式 write 或保存改变的资源才下载像素，当前传输每像素 16 字节，EXR HALF 数据每像素 8 字节。I/O 同步执行，大图可能短暂阻塞交互。重新打开恢复配置、脚本和资源，不恢复历史。外部图像修改通过 read 显式采用；原生工作室另提供材质 PNG 导入、材质/姿态 PNG 导出；EXR 仍是可编辑项目的持久材质。
 
 L 键、成功加载和保存会打印当前会话的资源名、尺寸、保存状态及可复制的 Lua 引用。Lua 在 doc 加载期间可调用 `resources()`，取得按名称排序的 `{name, width, height, image}` 列表。所有项均来自配置，不扫描目录；缓存的 `image` 可在 stroke/dab 回调里使用，查询函数只在 doc 加载期间有效。
 
@@ -159,7 +181,7 @@ cargo test --workspace --release --offline -- --ignored --test-threads=1
 
 CPU 执行器和对照测试已删除，本轮新增的 Lua 契约测试已撤回。测试体系由用户后续独立设计，当前运行记录见 [迁移验证](docs/lua-migration-verification.md)。真实窗口 smoke 只检查绘制、呈现和 resize；鼠标/键盘完整 E2E 仍需独立驱动真实事件，App 方法级测试不覆盖该边界。
 
-GPU IR、resource rely graph、资源表 GUI、数位板压感事件、内置脚本编辑器、PNG 交换、跨会话历史均未完成。详细概念归属见 [抽象层清单](docs/abstraction-layers.md)。
+GPU IR、独立 resource rely graph、内置脚本编辑器与跨会话历史仍未完成；真实数位板的压感体验待设备验收。详细概念归属见 [抽象层清单](docs/abstraction-layers.md)。
 
 历史验收材料保留在 `.dev-dashboard/evidence/`，其中截图和计时不代表当前接口版本。
 

@@ -1,0 +1,17 @@
+model: puppet.yaml
+script:
+  main: scripts/document.lua
+  modules:
+    mothdust: scripts/mothdust.lua
+resources:
+  Observatory: {file: art/observatory.exr}
+  Tresses: {file: art/tresses.exr}
+  Mantle: {file: art/mantle.exr}
+  Neck: {file: art/neck.exr}
+  Collar: {file: art/collar.exr}
+  Ears: {file: art/ears.exr}
+  Face: {file: art/face.exr}
+  Eye.L: {file: art/eye.l.exr}
+  Eye.R: {file: art/eye.r.exr}
+  Fringe: {file: art/fringe.exr}
+  Moth: {file: art/moth.exr}

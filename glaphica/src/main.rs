@@ -1,9 +1,15 @@
-use glaphica::{interface::Panel, workspace::Workspace};
+use glaphica::{
+    interface::{Action, Panel},
+    rig::{Part, Pose},
+    studio::{Mode, Studio},
+    workspace::Workspace,
+};
 use glaphica_lua::Document;
 mod commands;
 mod display;
-mod renderer;
 mod overlay;
+mod puppet_app;
+mod renderer;
 
 #[cfg(test)]
 mod live_reload_tests;
@@ -52,6 +58,9 @@ struct Options {
     smoke: bool,
     stats: bool,
     save: bool,
+    new_puppet: bool,
+    size: Option<[u32; 2]>,
+    pose: Option<Pose>,
 }
 
 fn install_panel_font(gui: &egui::Context) -> Result<()> {
@@ -59,7 +68,9 @@ fn install_panel_font(gui: &egui::Context) -> Result<()> {
         .args(["--format", "%{index}\n%{file}", "sans-serif"])
         .output()?;
     let descriptor = std::str::from_utf8(&font.stdout)?;
-    let (index, path) = descriptor.split_once('\n').ok_or("Fontconfig found no UI font")?;
+    let (index, path) = descriptor
+        .split_once('\n')
+        .ok_or("Fontconfig found no UI font")?;
     let mut data = egui::FontData::from_owned(std::fs::read(path)?);
     data.index = index.parse()?;
     let mut fonts = egui::FontDefinitions::empty();
@@ -189,6 +200,30 @@ fn main() -> Result<()> {
                 }
                 return Ok(());
             }
+            "--new-puppet" if options.workspace.is_none() => {
+                options.workspace = Some(
+                    args.next()
+                        .ok_or("--new-puppet needs an empty or new directory")?
+                        .into(),
+                );
+                options.new_puppet = true;
+            }
+            "--size" => {
+                let value = args.next().ok_or("--size needs WIDTHxHEIGHT")?;
+                let (w, h) = value.split_once('x').ok_or("--size needs WIDTHxHEIGHT")?;
+                options.size = Some([w.parse()?, h.parse()?]);
+            }
+            "--pose" => {
+                let value = args.next().ok_or("--pose needs blink,yaw,pitch")?;
+                let values = value
+                    .split(',')
+                    .map(str::parse::<f32>)
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let [blink, yaw, pitch] = values
+                    .try_into()
+                    .map_err(|_| "--pose needs blink,yaw,pitch")?;
+                options.pose = Some(Pose { blink, yaw, pitch });
+            }
             "--headless" => {
                 options.output = Some(
                     args.next()
@@ -202,11 +237,12 @@ fn main() -> Result<()> {
             "--smoke-test" => options.smoke = true,
             "--help" | "-h" => {
                 println!(
-                    "Glaphica [directory | --workspace directory] [--demo] [--headless output.ppm [--save]] [--smoke-test] [--stats]\n\
+                    "Glaphica [directory | --workspace directory | --new-puppet directory] [--size WIDTHxHEIGHT] [--pose blink,yaw,pitch] [--demo] [--headless output.png|output.ppm [--save]] [--smoke-test] [--stats]\n\
+                    Puppet studio: paint materials, edit open/closed meshes, preview 3D yaw/pitch. Ctrl+S saves model and textures.\n\
                     Drag: paint | Middle drag: pan | Wheel: zoom | F: fit\n\
                     Esc: cancel | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: history\n\
-                    1-4: color | [ ]: radius | R: retry Lua | L: list resources | Ctrl+S: save resources | S: export glaphica-export.ppm\n\
-                    Opens glaphica.yaml in the workspace (current directory by default). Empty directories are initialized.\n\
+                    1-4: color | [ ]: size | R: reload Lua | Ctrl+S: save | Space: playback | S: export pose PNG (legacy: PPM)\n\
+                    Opens the workspace in glaphica.yaml. From the source tree the default is Lumen. --new-puppet creates an editable studio project in an empty directory.\n\
                     Glaphica directory list-resources | create-resource name --width W --height H [--color r,g,b,a] | delete-resource name | write name | read name"
                 );
                 return Ok(());
@@ -217,11 +253,32 @@ fn main() -> Result<()> {
             _ => return Err(format!("unknown argument: {argument}").into()),
         }
     }
+    if options.size.is_some() && !options.new_puppet {
+        return Err("--size is for --new-puppet projects".into());
+    }
+    if options.workspace.is_none() && !Path::new("glaphica.yaml").exists() {
+        for candidate in ["glaphica/examples/lumen", "examples/lumen"] {
+            if Path::new(candidate).join("glaphica.yaml").is_file() {
+                options.workspace = Some(candidate.into());
+                break;
+            }
+        }
+    }
     if options.smoke && options.output.is_some() {
         return Err("--smoke-test requires a window; do not combine it with --headless".into());
     }
     if options.save && options.output.is_none() {
         return Err("--save requires --headless; use Ctrl+S in the GUI".into());
+    }
+    if let Some(pose) = options.pose {
+        pose.validate()?;
+    }
+    if let Some(output) = &options.output
+        && !output
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("ppm"))
+    {
+        return Err("headless output must end in .png or .ppm".into());
     }
     let mut app = App::new(&options)?;
     if options.demo && !options.smoke {
@@ -229,11 +286,26 @@ fn main() -> Result<()> {
         app.refresh()?;
     }
     if let Some(output) = options.output {
+        let png = output
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
+        app.update_frame()?;
+        if png
+            && let Ok(relative) = std::path::absolute(&output)?.strip_prefix(app.workspace.root())
+        {
+            app.workspace.export_pose_png(
+                &app.engine,
+                &app.frame,
+                relative
+                    .to_str()
+                    .ok_or("PNG output filename is not UTF-8")?,
+            )?;
+        } else {
+            display::export(&app.engine.read_frame(&app.frame)?, &output)?;
+        }
         if options.save {
             app.save_workspace()?;
         }
-        app.update_frame()?;
-        display::export(&app.engine.read_frame(&app.frame)?, &output)?;
         println!("Exported {}", output.display());
         if options.stats {
             eprintln!("GPU stats: {:?}", app.engine.gpu_stats());
@@ -312,8 +384,22 @@ fn demo(engine: &mut Engine, document: &Document) -> std::result::Result<(), Str
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum EditKind {
+    Ink,
+    Rig,
+}
+
 struct App {
     engine: Engine,
+    studio: Option<Studio>,
+    active_source: String,
+    history: Vec<EditKind>,
+    history_pos: usize,
+    orbit: Option<(Point, Studio)>,
+    tool_base: Option<Studio>,
+    play_start: Option<Instant>,
+    play_next: Option<Instant>,
     document: Document,
     workspace: Workspace,
     commands: Option<UnixDatagram>,
@@ -321,10 +407,13 @@ struct App {
     script: Option<WatchedScript>,
     script_status: String,
     panel: Option<Panel>,
+    previous_panel: Option<Panel>,
     gui: egui::Context,
     gui_input: egui::RawInput,
     panel_right: f32,
     panel_drag: bool,
+    scalar_gesture: bool,
+    close_prompt: bool,
     gui_repaint: Option<Instant>,
     gui_start: Instant,
     ui_script: Option<WatchedScript>,
@@ -345,7 +434,7 @@ struct App {
     timer: Option<Instant>,
     tick_index: u64,
     radius_scale: f32,
-    color: Option<usize>,
+    color: Option<Color>,
     status: String,
     smoke: bool,
     smoke_complete: bool,
@@ -360,12 +449,27 @@ impl App {
             .workspace
             .clone()
             .unwrap_or(std::env::current_dir()?);
+        if options.new_puppet {
+            Workspace::init_puppet(&root, options.size.unwrap_or([384, 384]))?;
+        }
         let mut workspace = Workspace::new(root)?;
         workspace.claim()?;
         let source = workspace.read()?;
+        let mut studio = workspace.read_rig()?.map(Studio::new);
+        if let Some(pose) = options.pose {
+            studio
+                .as_mut()
+                .ok_or("--pose requires a puppet workspace")?
+                .set_pose(pose)?;
+        }
         let mut engine = Engine::new()?;
         eprintln!("Glaphica backend: {}", engine.backend_name());
-        let (document, frame) = workspace.load(&mut engine, &source)?;
+        let (mut document, frame) =
+            workspace.load_with_rig(&mut engine, &source, studio.as_ref().map(|s| &s.rig))?;
+        if let Some(s) = &mut studio {
+            Self::bind_studio(&mut document, &engine, s)?;
+        }
+        let color = studio.as_ref().map(|_| [0.048, 0.027, 0.074, 1.0]);
         let commands = if options.output.is_none() {
             Some(commands::listen(workspace.root())?)
         } else {
@@ -377,7 +481,7 @@ impl App {
                 "Watching Lua entry in {} — configuration is owned by this session",
                 workspace.root().display()
             );
-            WatchedScript::new(source)
+            WatchedScript::new(source.clone())
         });
         let gui = egui::Context::default();
         let mut panel = None;
@@ -385,9 +489,11 @@ impl App {
         if options.output.is_none() {
             install_panel_font(&gui)?;
             let source = workspace.ui_source();
-            match source.as_ref().map_err(Clone::clone).and_then(|text| {
-                Panel::load(text).map_err(|e| e.to_string())
-            }) {
+            match source
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|text| Panel::load(text).map_err(|e| e.to_string()))
+            {
                 Ok(instance) => panel = Some(instance),
                 Err(error) => eprintln!("Glaphica UI: {error}"),
             }
@@ -401,16 +507,27 @@ impl App {
         }
         let app = Self {
             engine,
+            studio,
+            active_source: source,
+            history: Vec::new(),
+            history_pos: 0,
+            orbit: None,
+            tool_base: None,
+            play_start: None,
+            play_next: None,
             document,
             workspace,
             commands,
             save_pending: false,
             script,
             panel,
+            previous_panel: None,
             gui,
             gui_input: egui::RawInput::default(),
             panel_right: 0.0,
             panel_drag: false,
+            scalar_gesture: false,
+            close_prompt: false,
             gui_repaint: None,
             gui_start: Instant::now(),
             ui_script,
@@ -432,7 +549,7 @@ impl App {
             timer: None,
             tick_index: 0,
             radius_scale: 1.0,
-            color: None,
+            color,
             status: "Ready".into(),
             smoke: options.smoke,
             smoke_complete: false,
@@ -445,17 +562,24 @@ impl App {
     }
 
     fn panel_event(&mut self, event: &WindowEvent) -> bool {
-        let Some(renderer) = &self.renderer else { return false };
-        if self.panel.is_none() { return false; }
+        let Some(renderer) = &self.renderer else {
+            return false;
+        };
+        if self.panel.is_none() {
+            return false;
+        }
         let scale = renderer.window().scale_factor() as f32 * self.gui.zoom_factor();
         let modifiers = egui::Modifiers {
-            ctrl: self.modifiers.control_key(), command: self.modifiers.control_key(),
-            alt: self.modifiers.alt_key(), shift: self.modifiers.shift_key(), ..Default::default()
+            ctrl: self.modifiers.control_key(),
+            command: self.modifiers.control_key(),
+            alt: self.modifiers.alt_key(),
+            shift: self.modifiers.shift_key(),
+            ..Default::default()
         };
         let events = &mut self.gui_input.events;
         let canvas_drag = self.left || self.middle;
         let consumed = match event {
-            WindowEvent::PointerMoved {position, ..} if !canvas_drag => {
+            WindowEvent::PointerMoved { position, .. } if !canvas_drag => {
                 let pos = egui::pos2(position.x as f32, position.y as f32) / scale;
                 events.push(egui::Event::PointerMoved(pos));
                 if pos.x < self.panel_right || self.panel_drag {
@@ -463,32 +587,74 @@ impl App {
                 }
                 pos.x < self.panel_right || self.panel_drag
             }
-            WindowEvent::PointerButton {position, button, state, ..} if !canvas_drag => {
+            WindowEvent::PointerButton {
+                position,
+                button,
+                state,
+                ..
+            } if !canvas_drag => {
                 let pos = egui::pos2(position.x as f32, position.y as f32) / scale;
                 let over = pos.x < self.panel_right;
                 let pressed = *state == ElementState::Pressed;
                 if !over && !self.panel_drag && pressed {
-                    self.gui.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+                    self.gui.memory_mut(|m| {
+                        if let Some(id) = m.focused() {
+                            m.surrender_focus(id)
+                        }
+                    });
                 }
-                let primary = matches!(button, ButtonSource::Mouse(MouseButton::Left) | ButtonSource::TabletTool { button: TabletToolButton::Contact, .. });
+                let primary = matches!(
+                    button,
+                    ButtonSource::Mouse(MouseButton::Left)
+                        | ButtonSource::TabletTool {
+                            button: TabletToolButton::Contact,
+                            ..
+                        }
+                );
                 if primary && (over || self.panel_drag) {
                     events.push(egui::Event::PointerMoved(pos));
-                    events.push(egui::Event::PointerButton {pos, button: egui::PointerButton::Primary, pressed, modifiers});
+                    events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers,
+                    });
                     self.panel_drag = pressed;
+                    if pressed {
+                        self.scalar_gesture = false;
+                    }
                     true
-                } else { over }
+                } else {
+                    over
+                }
             }
-            WindowEvent::MouseWheel {delta,..} if !canvas_drag && self.cursor[0] / scale < self.panel_right => {
-                let (unit,delta) = match delta {
-                    MouseScrollDelta::LineDelta(x,y) => (egui::MouseWheelUnit::Line, egui::vec2(*x,*y)),
-                    MouseScrollDelta::PixelDelta(p) => (egui::MouseWheelUnit::Point, egui::vec2(p.x as f32,p.y as f32)/scale),
+            WindowEvent::MouseWheel { delta, .. }
+                if !canvas_drag && self.cursor[0] / scale < self.panel_right =>
+            {
+                let (unit, delta) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        (egui::MouseWheelUnit::Line, egui::vec2(*x, *y))
+                    }
+                    MouseScrollDelta::PixelDelta(p) => (
+                        egui::MouseWheelUnit::Point,
+                        egui::vec2(p.x as f32, p.y as f32) / scale,
+                    ),
                     _ => return true,
                 };
-                events.push(egui::Event::MouseWheel {unit,delta,phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown, modifiers});
+                events.push(egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers,
+                });
                 true
             }
-            WindowEvent::KeyboardInput {event,..} if self.gui.egui_wants_keyboard_input() => {
+            WindowEvent::KeyboardInput { event, .. }
+                if self.gui.egui_wants_keyboard_input()
+                    && !(modifiers.command
+                        && event.physical_key == PhysicalKey::Code(KeyCode::KeyS)) =>
+            {
                 use winit::keyboard::Key;
                 let key = match &event.logical_key {
                     Key::Character(text) => egui::Key::from_name(text),
@@ -497,21 +663,33 @@ impl App {
                 };
                 let pressed = event.state == ElementState::Pressed;
                 if let Some(key) = key {
-                    events.push(egui::Event::Key {key, physical_key: None, pressed, repeat: event.repeat, modifiers});
+                    events.push(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: event.repeat,
+                        modifiers,
+                    });
                 }
-                if pressed && !modifiers.command && let Some(text) = &event.text && !text.chars().any(char::is_control) {
+                if pressed
+                    && !modifiers.command
+                    && let Some(text) = &event.text
+                    && !text.chars().any(char::is_control)
+                {
                     events.push(egui::Event::Text(text.to_string()));
                 }
                 true
             }
-            WindowEvent::PointerLeft {..} => {
+            WindowEvent::PointerLeft { .. } => {
                 events.push(egui::Event::PointerGone);
                 false
             }
             WindowEvent::Focused(focus) => {
                 self.gui_input.focused = *focus;
                 events.push(egui::Event::WindowFocused(*focus));
-                if !focus { self.panel_drag = false; }
+                if !focus {
+                    self.panel_drag = false;
+                }
                 false
             }
             _ => return false,
@@ -551,8 +729,10 @@ impl App {
     fn redraw(&self) {
         if let Some(renderer) = &self.renderer {
             let script = self.workspace.root().display();
-            let unsaved = if self.workspace.is_dirty(&self.engine.resources) {
-                " • unsaved images"
+            let unsaved = if self.workspace.is_dirty(&self.engine.resources)
+                || self.studio.as_ref().is_some_and(|s| s.is_dirty())
+            {
+                " • unsaved"
             } else {
                 ""
             };
@@ -608,6 +788,15 @@ impl App {
     }
 
     fn paint(&mut self) -> std::result::Result<(), String> {
+        if self
+            .studio
+            .as_ref()
+            .is_some_and(|s| !s.selected_part().is_some_and(|p| p.visible))
+        {
+            self.status = "Select a visible part to paint".into();
+            self.redraw();
+            return Ok(());
+        }
         if !self.document.is_ready() {
             self.status = "Select a target and tool before drawing".into();
             return Ok(());
@@ -644,7 +833,7 @@ impl App {
             let Some(mapped) = self.document.mapping.map(point) else {
                 return Ok(());
             };
-            let color = self.color.map(|index| PALETTE[index]);
+            let color = self.color.map(|[r, g, b, a]| [r * a, g * a, b * a, a]);
             self.engine.begin(self.document.stroke_plan(
                 &self.engine.resources,
                 self.radius_scale,
@@ -710,9 +899,35 @@ impl App {
     }
 
     fn finish(&mut self) -> std::result::Result<(), String> {
+        if self.tool_base.is_some() {
+            self.tool_event("end")?;
+            let base = self.tool_base.take().unwrap();
+            let studio = self.studio.as_mut().unwrap();
+            if studio.squash_edits(&base) {
+                self.remember(EditKind::Rig);
+            }
+            self.redraw();
+        }
+        if let Some((_, base)) = self.orbit.take()
+            && self
+                .studio
+                .as_ref()
+                .is_some_and(|s| s.rig.pose != base.rig.pose)
+        {
+            self.remember(EditKind::Rig);
+        }
+        if let Some(studio) = self.studio.as_mut().filter(|s| s.is_dragging()) {
+            if studio.end_drag() {
+                self.remember(EditKind::Rig);
+                self.status = "Keyform edited".into();
+            }
+            self.redraw();
+        }
         if self.engine.is_active() {
             self.tick()?;
-            self.engine.commit()?;
+            if self.engine.commit()? {
+                self.remember(EditKind::Ink);
+            }
             self.status = "Stroke committed".into();
             self.refresh()?;
         }
@@ -722,9 +937,13 @@ impl App {
 
     fn edit_error(&mut self, error: String) {
         eprintln!("Glaphica: {error}");
-        self.engine.cancel();
-        self.left = false;
-        self.reset_input();
+        let _ = self.cancel_gesture();
+        self.play_start = None;
+        self.play_next = None;
+        if let Some(mut next) = self.studio.clone().filter(|s| s.playing) {
+            next.set_playing(false);
+            let _ = self.publish_studio(next);
+        }
         self.status = error;
         self.frame_dirty = true;
         self.redraw();
@@ -736,9 +955,12 @@ impl App {
     }
 
     fn apply_script(&mut self, source: &str) -> std::result::Result<(), String> {
-        let (document, frame) = self.workspace.load(&mut self.engine, source)?;
-        self.document = document;
-        self.frame = frame;
+        if self.studio.is_some() {
+            self.reload_puppet(source)?;
+        } else {
+            (self.document, self.frame) = self.workspace.load(&mut self.engine, source)?;
+        }
+        self.active_source = source.to_owned();
         self.frame_dirty = false;
         self.break_input();
         Ok(())
@@ -799,6 +1021,7 @@ impl App {
                                 &name,
                             )?;
                             self.frame_dirty = false;
+                            self.remember(EditKind::Ink);
                             self.break_input();
                         }
                         _ => return Err(format!("unknown resource command: {operation}")),
@@ -824,14 +1047,25 @@ impl App {
 
     fn poll_script(&mut self, now: Instant) {
         if let Some(source) = self.ui_script.as_mut().and_then(|watch| {
-            watch.poll(|| self.workspace.ui_source(), now, true)
+            watch.poll(
+                || self.workspace.ui_source(),
+                now,
+                !self.left && !self.panel_drag,
+            )
         }) {
             match source.and_then(|text| Panel::load(&text).map_err(|e| e.to_string())) {
                 Ok(instance) => {
-                    self.panel = Some(instance);
+                    self.previous_panel = self.panel.replace(instance);
                     self.redraw();
                 }
-                Err(error) => eprintln!("Glaphica UI: {error}"),
+                Err(error) => {
+                    eprintln!("Glaphica UI: {error}");
+                    self.status = format!(
+                        "Panel reload rejected: {}",
+                        error.lines().next().unwrap_or(&error)
+                    );
+                    self.redraw();
+                }
             }
         }
         let can_apply = !self.engine.is_active() && !self.left;
@@ -846,7 +1080,11 @@ impl App {
 
     fn save_workspace(&mut self) -> std::result::Result<(), String> {
         let count = self.workspace.save(&self.engine, None)?;
-        self.status = if count == 0 {
+        self.status = if let Some(studio) = &mut self.studio {
+            self.workspace.save_rig(&studio.rig)?;
+            studio.mark_saved();
+            format!("Project saved · model and {count} changed material(s)")
+        } else if count == 0 {
             "Images already saved".into()
         } else {
             format!("Saved {count} image resource(s)")
@@ -875,20 +1113,13 @@ impl App {
             return self.flush_save();
         }
         let history = self.modifiers.control_key() && matches!(key, KeyCode::KeyZ | KeyCode::KeyY);
-        if (history || key == KeyCode::KeyR) && self.engine.is_active() {
+        if (history || key == KeyCode::KeyR) && (self.engine.is_active() || self.left) {
             self.status = "Finish or cancel the current stroke first".into();
             self.redraw();
             return Ok(());
         }
         if history {
-            if key == KeyCode::KeyY || self.modifiers.shift_key() {
-                self.engine.redo()?;
-                self.status = "Redo".into();
-            } else {
-                self.engine.undo()?;
-                self.status = "Undo".into();
-            }
-            return self.refresh();
+            return self.history_step(key == KeyCode::KeyY || self.modifiers.shift_key());
         }
         match key {
             KeyCode::KeyL => {
@@ -896,24 +1127,22 @@ impl App {
                 self.status = "Resource list printed to terminal".into();
             }
             KeyCode::Escape => {
-                self.engine.cancel();
-                self.left = false;
-                self.reset_input();
-                self.status = "Stroke cancelled".into();
-                self.refresh()?;
+                self.close_prompt = false;
+                self.status = "Gesture cancelled".into();
+                self.cancel_gesture()?;
             }
-            KeyCode::Digit1 => self.color = Some(0),
-            KeyCode::Digit2 => self.color = Some(1),
-            KeyCode::Digit3 => self.color = Some(2),
-            KeyCode::Digit4 => self.color = Some(3),
+            KeyCode::Space if self.studio.is_some() && !self.left => {
+                return self.studio_action(Action::Play);
+            }
+            KeyCode::Digit1 => self.color = Some(PALETTE[0]),
+            KeyCode::Digit2 => self.color = Some(PALETTE[1]),
+            KeyCode::Digit3 => self.color = Some(PALETTE[2]),
+            KeyCode::Digit4 => self.color = Some(PALETTE[3]),
             KeyCode::BracketLeft => self.radius_scale = (self.radius_scale / 1.25).max(0.125),
             KeyCode::BracketRight => self.radius_scale = (self.radius_scale * 1.25).min(8.0),
             KeyCode::KeyF => {
                 self.pause_input()?;
-                if let Some(renderer) = &self.renderer {
-                    let size = renderer.window().surface_size();
-                    self.view = View::fit(size.width, size.height, self.frame.dimensions());
-                }
+                self.fit_window();
             }
             KeyCode::KeyR => {
                 let source = self
@@ -922,6 +1151,9 @@ impl App {
                     .map(|watch| watch.read_now(&self.workspace))
                     .unwrap_or_else(|| self.workspace.read());
                 self.script_result(source);
+            }
+            KeyCode::KeyS if self.studio.is_some() => {
+                return self.studio_action(Action::ExportPose("exports/pose.png".into()));
             }
             KeyCode::KeyS => {
                 self.update_frame()?;
@@ -954,9 +1186,8 @@ impl ApplicationHandler for App {
             .and_then(|window| Renderer::new(window, self.engine.gpu_context()));
         match result {
             Ok(renderer) => {
-                let size = renderer.window().surface_size();
-                self.view = View::fit(size.width, size.height, self.frame.dimensions());
                 self.renderer = Some(renderer);
+                self.fit_window();
                 self.redraw();
             }
             Err(error) => self.fatal(event_loop, error),
@@ -964,16 +1195,58 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        if self.panel_event(&event) { return; }
+        if self.panel_event(&event) {
+            return;
+        }
+        if self.close_prompt
+            && matches!(
+                event,
+                WindowEvent::PointerButton { .. }
+                    | WindowEvent::PointerMoved { .. }
+                    | WindowEvent::MouseWheel { .. }
+            )
+        {
+            return;
+        }
+        if self.studio.is_some() && !self.left && !self.middle {
+            let pos = match &event {
+                WindowEvent::PointerButton {
+                    position,
+                    state: ElementState::Pressed,
+                    ..
+                } => Some([position.x as f32, position.y as f32]),
+                WindowEvent::MouseWheel { .. } => Some(self.cursor),
+                _ => None,
+            };
+            if pos.is_some_and(|p| !self.over_stage(p)) {
+                return;
+            }
+        }
         let result = match event {
             WindowEvent::CloseRequested => {
-                event_loop.exit();
-                Ok(())
+                if self.studio.is_some()
+                    && self.panel.is_some()
+                    && (self.engine.is_active()
+                        || self.workspace.is_dirty(&self.engine.resources)
+                        || self.studio.as_ref().is_some_and(|s| s.is_dirty()))
+                {
+                    self.close_prompt = true;
+                    self.left = false;
+                    self.redraw();
+                    self.finish()
+                } else {
+                    event_loop.exit();
+                    Ok(())
+                }
             }
             WindowEvent::SurfaceResized(_) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize();
                 }
+                if self.studio.is_some() && !self.left {
+                    self.fit_window();
+                }
+                self.redraw();
                 Ok(())
             }
             WindowEvent::RedrawRequested => {
@@ -982,29 +1255,111 @@ impl ApplicationHandler for App {
                     return;
                 }
                 let mut presented = false;
+                let mut actions = Vec::new();
+                let mut quit = None;
+                let mut panel_trial = None;
                 if let Some(renderer) = &mut self.renderer {
                     let scale = renderer.window().scale_factor() as f32;
                     let size = renderer.window().surface_size();
                     let mut input = self.gui_input.take();
-                    input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(scale);
-                    input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO,
-                        egui::vec2(size.width as f32, size.height as f32)/(scale*self.gui.zoom_factor())));
+                    input
+                        .viewports
+                        .get_mut(&egui::ViewportId::ROOT)
+                        .unwrap()
+                        .native_pixels_per_point = Some(scale);
+                    input.screen_rect = Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(size.width as f32, size.height as f32)
+                            / (scale * self.gui.zoom_factor()),
+                    ));
                     input.time = Some(self.gui_start.elapsed().as_secs_f64());
                     let output = self.gui.run_ui(input, |ui| {
                         if let Some(panel) = &mut self.panel {
-                            let response = egui::Panel::left("resources").exact_size(210.0).resizable(false).show(ui, |ui| {
+                            let native = self.studio.is_some();
+                            let mut dock = egui::Panel::left("resources")
+                                .resizable(false)
+                                .exact_size(if native {
+                                    puppet_app::PANEL_WIDTH
+                                } else {
+                                    210.0
+                                });
+                            if native {
+                                dock = dock.frame(
+                                    egui::Frame::new()
+                                        .fill(egui::Color32::from_rgb(22, 29, 34))
+                                        .inner_margin(egui::Margin::symmetric(10, 9)),
+                                );
+                            }
+                            let response = dock.show(ui, |ui| {
+                                if self.close_prompt {
+                                    ui.heading("Close project?");
+                                    ui.label("There are unsaved material or model edits.");
+                                    if ui.button("Save and close").clicked() {
+                                        quit = Some(true);
+                                    }
+                                    if ui.button("Discard and close").clicked() {
+                                        quit = Some(false);
+                                    }
+                                    if ui.button("Keep editing").clicked() {
+                                        self.close_prompt = false;
+                                    }
+                                    ui.label(&self.status);
+                                    return;
+                                }
                                 egui::ScrollArea::vertical().show(ui, |ui| {
-                                    if let Err(error) = panel.frame(ui, &self.workspace, &mut self.document, &self.engine.resources) {
+                                    let result = if let Some(studio) = &self.studio {
+                                        panel
+                                            .frame_studio(
+                                                ui,
+                                                &self.workspace,
+                                                &self.document,
+                                                studio,
+                                                self.radius_scale,
+                                                self.color.unwrap_or(PALETTE[3]),
+                                                &self.status,
+                                            )
+                                            .map(|v| actions = v)
+                                    } else {
+                                        panel.frame(
+                                            ui,
+                                            &self.workspace,
+                                            &mut self.document,
+                                            &self.engine.resources,
+                                        )
+                                    };
+                                    if let Err(error) = &result {
                                         ui.colored_label(egui::Color32::LIGHT_RED, error);
                                     }
+                                    panel_trial = Some(result);
                                 });
                             });
                             self.panel_right = response.response.rect.right();
+                            if let Some(studio) = &self.studio {
+                                let rect = ui.available_rect_before_wrap();
+                                let p = ui.painter().with_clip_rect(rect);
+                                let ppp = ui.ctx().pixels_per_point();
+                                studio.overlay(&p, self.view.scale, self.view.offset, ppp);
+                                puppet_app::stage_labels(
+                                    &p,
+                                    rect,
+                                    studio,
+                                    &self.workspace,
+                                    self.view.scale / ppp,
+                                );
+                            }
                         }
                     });
-                    self.gui_repaint = Instant::now().checked_add(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
+                    self.gui_repaint = Instant::now()
+                        .checked_add(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
                     let meshes = self.gui.tessellate(output.shapes, output.pixels_per_point);
-                    let result = renderer.draw(&self.frame, self.view.scale, self.view.offset, &meshes, output.pixels_per_point, output.textures_delta);
+                    let result = renderer.draw(
+                        &self.frame,
+                        self.view.scale,
+                        self.view.offset,
+                        &meshes,
+                        output.pixels_per_point,
+                        output.textures_delta,
+                    );
                     match result {
                         Ok(value) => presented = value,
                         Err(error) => {
@@ -1013,8 +1368,34 @@ impl ApplicationHandler for App {
                         }
                     }
                 }
+                if let Some(result) = panel_trial
+                    && let Some(previous) = self.previous_panel.take()
+                    && let Err(e) = result
+                {
+                    self.panel = Some(previous);
+                    self.status = format!(
+                        "Panel failed; previous version restored: {}",
+                        e.lines().next().unwrap_or(&e)
+                    );
+                    eprintln!("Glaphica UI: {e}");
+                    self.redraw();
+                }
                 if !presented {
                     return;
+                }
+                if let Some(save) = quit {
+                    if save && let Err(e) = self.save_workspace() {
+                        self.edit_error(e);
+                    } else {
+                        event_loop.exit();
+                    }
+                    return;
+                }
+                for action in actions {
+                    if let Err(error) = self.studio_action(action) {
+                        self.edit_error(error);
+                        break;
+                    }
                 }
                 self.frames += 1;
                 if self.smoke {
@@ -1045,10 +1426,15 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                self.gui_input.events.push(egui::Event::ModifiersChanged(egui::Modifiers {
-                    ctrl: self.modifiers.control_key(), command: self.modifiers.control_key(),
-                    alt: self.modifiers.alt_key(), shift: self.modifiers.shift_key(), ..Default::default()
-                }));
+                self.gui_input
+                    .events
+                    .push(egui::Event::ModifiersChanged(egui::Modifiers {
+                        ctrl: self.modifiers.control_key(),
+                        command: self.modifiers.control_key(),
+                        alt: self.modifiers.alt_key(),
+                        shift: self.modifiers.shift_key(),
+                        ..Default::default()
+                    }));
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, .. }
@@ -1087,8 +1473,13 @@ impl ApplicationHandler for App {
                         }
                         self.redraw();
                     })
+                } else if self.left
+                    && self.studio.as_ref().is_some_and(|s| s.mode == Mode::Paint)
+                    && !self.over_stage(self.cursor)
+                {
+                    self.pause_input()
                 } else if self.left {
-                    self.paint()
+                    self.canvas_move()
                 } else {
                     Ok(())
                 }
@@ -1123,8 +1514,15 @@ impl ApplicationHandler for App {
                         self.left = state == ElementState::Pressed;
                         if self.left {
                             self.pointer = Some((device_id, kind));
-                            self.paint()
+                            self.canvas_down()
                         } else {
+                            if (self.orbit.is_some()
+                                || self.studio.as_ref().is_some_and(|s| s.is_dragging()))
+                                && let Err(e) = self.canvas_move()
+                            {
+                                self.edit_error(e);
+                                return;
+                            }
                             self.finish()
                         }
                     }
@@ -1152,21 +1550,15 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if matches!(kind, PointerKind::TabletTool(_)) && self.left {
-                    self.engine.cancel();
-                    self.left = false;
-                    self.reset_input();
-                    self.refresh()
+                    self.cancel_gesture()
                 } else {
                     self.pause_input()
                 }
             }
             WindowEvent::Focused(false) => {
-                self.engine.cancel();
-                self.left = false;
                 self.middle = false;
-                self.reset_input();
                 self.status = "Ready".into();
-                self.refresh()
+                self.cancel_gesture()
             }
             _ => Ok(()),
         };
@@ -1206,11 +1598,19 @@ impl ApplicationHandler for App {
                 .active_interval()
                 .map(|_| Instant::now() + Duration::from_millis(16));
         }
+        if self.play_next.is_some_and(|at| now >= at)
+            && let Err(e) = self.animate(now)
+        {
+            self.edit_error(e);
+        }
         if self.gui_repaint.is_some_and(|at| now >= at) {
             self.gui_repaint = None;
-            if let Some(renderer) = &self.renderer { renderer.window().request_redraw(); }
+            if let Some(renderer) = &self.renderer {
+                renderer.window().request_redraw();
+            }
         }
         let deadline = [
+            self.play_next,
             self.gui_repaint,
             self.timer,
             self.script.as_ref().map(|script| script.deadline),

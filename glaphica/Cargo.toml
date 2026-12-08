@@ -7,6 +7,7 @@ edition = "2024"
 ash = "0.38.0"
 ash-window = "0.13.0"
 exr = { version = "1.74", default-features = false }
+png = "0.18"
 half = { version = "2.7", default-features = false, features = ["std"] }
 glaphica-render = { path = "../glaphica-render" }
 glaphica-lua = { path = "../glaphica-lua" }

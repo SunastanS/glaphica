@@ -374,28 +374,44 @@ impl Gpu {
             output
         } else {
             let full = Rect::full(width, height);
-            let dirty = dirty.unwrap_or(full).clip(width, height);
-            if dirty.is_empty() {
-                let output = previous.unwrap().1;
+            // A fresh mesh buffer is cleared on allocation. Only shaded pixels inside
+            // the projected part can differ from transparent black.
+            let region = match image.as_ref() {
+                Node::Mesh { mapping, .. } => {
+                    let bounds = mapping.output_bounds(width, height);
+                    dirty.map_or(bounds, |r| Rect {
+                        x0: r.x0.max(bounds.x0),
+                        y0: r.y0.max(bounds.y0),
+                        x1: r.x1.min(bounds.x1),
+                        y1: r.y1.min(bounds.y1),
+                    })
+                }
+                _ => dirty.unwrap_or(full).clip(width, height),
+            };
+            if region.is_empty()
+                && let Some((_, output)) = &previous
+            {
                 self.graph_cache.insert(key, Cached::Image(output.clone()));
                 memo.insert(identity, output.clone());
-                return Ok(output);
+                return Ok(output.clone());
             }
             params.meta[1] = width;
             params.meta[2] = height;
-            params.region = dirty.region();
             let output = GpuImage {
                 width,
                 height,
                 buffer: self.allocate(image_bytes(width, height))?,
                 change: previous
                     .as_ref()
-                    .map(|(_, image)| (Arc::downgrade(&image.buffer), dirty)),
+                    .map(|(_, image)| (Arc::downgrade(&image.buffer), region)),
             };
-            if dirty != full {
+            if dirty.is_some() && region != full {
                 self.copy(&previous.as_ref().unwrap().1.buffer, &output.buffer)?;
             }
-            self.dispatch(params, [&inputs[0], &inputs[1], &inputs[2]], &output.buffer)?;
+            if !region.is_empty() {
+                params.region = region.region();
+                self.dispatch(params, [&inputs[0], &inputs[1], &inputs[2]], &output.buffer)?;
+            }
             self.graph_cache.insert(key, Cached::Image(output.clone()));
             output
         };
